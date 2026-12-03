@@ -33,7 +33,9 @@ import {
   Music,
   Plus,
   ExternalLink,
-  Pause
+  Pause,
+  Upload,
+  Edit3
 } from 'lucide-react';
 
 // Backend API URL — set VITE_API_URL in Vercel env vars to your Render backend URL
@@ -167,10 +169,13 @@ interface AdItem {
   sponsorBadge: string;
   ctaText: string;
   ctaUrl: string;
+  ctaPrice?: string;
   status: 'active' | 'paused' | 'completed';
-  targetType?: 'external' | 'post' | 'event' | 'service' | 'sound';
+  targetType?: 'external' | 'post' | 'product' | 'event' | 'service' | 'sound';
   targetId?: string;
+  placements?: ('feed' | 'explore')[];
   impressions: number;
+  views?: number;
   clicks: number;
   createdAt: string;
 }
@@ -298,7 +303,8 @@ export default function App() {
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
 
-  // Create Ad Form State
+  // Create / Edit Ad Form State
+  const [editingAdId, setEditingAdId] = useState<string | null>(null);
   const [newAdTitle, setNewAdTitle] = useState('');
   const [newAdAdvertiser, setNewAdAdvertiser] = useState('');
   const [newAdAvatar, setNewAdAvatar] = useState('https://images.unsplash.com/photo-1628009368231-7bb7cfcb0def?w=150&auto=format&fit=crop&q=80');
@@ -309,7 +315,22 @@ export default function App() {
   const [newAdBadge, setNewAdBadge] = useState('Verified Hospital Partner');
   const [newAdCtaText, setNewAdCtaText] = useState('Call Emergency Vet 📞');
   const [newAdCtaUrl, setNewAdCtaUrl] = useState('tel:+15125550199');
+  const [newAdPlacements, setNewAdPlacements] = useState<('feed' | 'explore')[]>(['feed', 'explore']);
+  const [newAdTargetType, setNewAdTargetType] = useState<'external' | 'product' | 'service' | 'event' | 'post'>('external');
+  const [newAdTargetId, setNewAdTargetId] = useState('');
+  const [uploadingAdMedia, setUploadingAdMedia] = useState(false);
+  const [uploadingAdLogo, setUploadingAdLogo] = useState(false);
   const [adFormMsg, setAdFormMsg] = useState('');
+
+  // Quick-Promote Catalog Modal State
+  const [showPromoteCatalogModal, setShowPromoteCatalogModal] = useState(false);
+  const [promoCatalogTab, setPromoCatalogTab] = useState<'product' | 'service' | 'event' | 'post'>('product');
+  const [promoCatalogSearch, setPromoCatalogSearch] = useState('');
+  const [promoPlacements, setPromoPlacements] = useState<('feed' | 'explore')[]>(['feed', 'explore']);
+  const [promoSponsorBadge, setPromoSponsorBadge] = useState('Sponsored');
+  const [promoCustomCta, setPromoCustomCta] = useState('');
+  const [promotingTargetKey, setPromotingTargetKey] = useState<string | null>(null);
+  const [promoNotice, setPromoNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Add Sound Form State
   const [newSoundTitle, setNewSoundTitle] = useState('');
@@ -481,55 +502,289 @@ export default function App() {
       .catch(err => console.error("Failed to delete ad:", err));
   };
 
-  const handleCreateAd = (e: React.FormEvent) => {
+  const togglePlacementInList = (
+    list: ('feed' | 'explore')[],
+    placement: 'feed' | 'explore'
+  ): ('feed' | 'explore')[] => {
+    const exists = list.includes(placement);
+    if (exists && list.length === 1) return list; // keep at least 1 placement active
+    return exists ? list.filter((p) => p !== placement) : [...list, placement];
+  };
+
+  const openCreateAdModal = (preset?: {
+    targetType?: 'external' | 'product' | 'service' | 'event' | 'post';
+    targetId?: string;
+    title?: string;
+    advertiserName?: string;
+    advertiserAvatar?: string;
+    mediaUrl?: string;
+    adType?: 'video' | 'image' | 'audio';
+    caption?: string;
+    category?: string;
+    ctaText?: string;
+  }) => {
+    setEditingAdId(null);
+    setNewAdTitle(preset?.title || '');
+    setNewAdAdvertiser(preset?.advertiserName || '');
+    setNewAdAvatar(preset?.advertiserAvatar || 'https://images.unsplash.com/photo-1628009368231-7bb7cfcb0def?w=150&auto=format&fit=crop&q=80');
+    setNewAdType(preset?.adType || 'video');
+    setNewAdMediaUrl(preset?.mediaUrl || '');
+    setNewAdCaption(preset?.caption || '');
+    setNewAdCategory(preset?.category || 'Pet Hospital');
+    setNewAdBadge('Sponsored');
+    setNewAdCtaText(preset?.ctaText || 'Learn More');
+    setNewAdCtaUrl('https://animandler.com');
+    setNewAdPlacements(['feed', 'explore']);
+    setNewAdTargetType(preset?.targetType || 'external');
+    setNewAdTargetId(preset?.targetId || '');
+    setAdFormMsg('');
+    setShowCreateAdModal(true);
+  };
+
+  const openEditAdModal = (ad: AdItem) => {
+    setEditingAdId(ad.id);
+    setNewAdTitle(ad.title || '');
+    setNewAdAdvertiser(ad.advertiserName || '');
+    setNewAdAvatar(ad.advertiserAvatar || '');
+    setNewAdType(ad.adType || 'image');
+    setNewAdMediaUrl(ad.mediaUrl || '');
+    setNewAdCaption(ad.caption || '');
+    setNewAdCategory(ad.category || 'Pet Products');
+    setNewAdBadge(ad.sponsorBadge || 'Sponsored');
+    setNewAdCtaText(ad.ctaText || 'Learn More');
+    setNewAdCtaUrl(ad.ctaUrl || 'https://animandler.com');
+    setNewAdPlacements(
+      Array.isArray(ad.placements) && ad.placements.length > 0 ? ad.placements : ['feed', 'explore']
+    );
+    const tType = ad.targetType === 'sound' ? 'external' : (ad.targetType || 'external');
+    setNewAdTargetType(tType);
+    setNewAdTargetId(ad.targetId || '');
+    setAdFormMsg('');
+    setShowCreateAdModal(true);
+  };
+
+  const handleUploadAdAsset = async (file: File | null, kind: 'media' | 'avatar') => {
+    if (!file) return;
+    if (kind === 'media') setUploadingAdMedia(true);
+    else setUploadingAdLogo(true);
+    setAdFormMsg('');
+    try {
+      const resourceType =
+        kind === 'avatar'
+          ? 'image'
+          : file.type.startsWith('video/')
+          ? 'video'
+          : file.type.startsWith('audio/')
+          ? 'audio'
+          : 'image';
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('folder', 'animaltok/ads');
+      fd.append('resourceType', resourceType);
+
+      const res = await adminFetch(`${API_URL}/api/upload`, {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || (!data?.secure_url && !data?.url)) {
+        throw new Error(data?.error || data?.message || 'Upload failed');
+      }
+      const uploadedUrl = data.secure_url || data.url;
+      if (kind === 'media') {
+        setNewAdMediaUrl(uploadedUrl);
+        if (resourceType === 'video' || resourceType === 'image' || resourceType === 'audio') {
+          setNewAdType(resourceType);
+        }
+      } else {
+        setNewAdAvatar(uploadedUrl);
+      }
+    } catch (err: any) {
+      setAdFormMsg(err?.message || 'Could not upload file. Paste a direct HTTPS media URL instead.');
+    } finally {
+      if (kind === 'media') setUploadingAdMedia(false);
+      else setUploadingAdLogo(false);
+    }
+  };
+
+  const handleSelectAdTargetItem = (targetType: 'product' | 'service' | 'event' | 'post', targetId: string) => {
+    setNewAdTargetId(targetId);
+    if (!targetId) return;
+    if (targetType === 'product') {
+      const p = products.find((item) => item.id === targetId);
+      if (p) {
+        if (!newAdTitle) setNewAdTitle(p.title);
+        if (!newAdAdvertiser) setNewAdAdvertiser(p.sellerName || 'Animandler Shop');
+        if (!newAdMediaUrl && p.image) {
+          setNewAdMediaUrl(p.image);
+          setNewAdType('image');
+        }
+        if (!newAdCaption) setNewAdCaption(p.description || `${p.category} — ${p.currency || '$'}${p.price}`);
+        setNewAdCategory(p.category || 'Pet Products');
+        setNewAdCtaText(`Shop Now (${p.currency || '$'}${p.price}) 🛍️`);
+        setNewAdCtaUrl(`https://animandler.app/product/${p.id}`);
+      }
+    } else if (targetType === 'service') {
+      const s = services.find((item) => item.id === targetId);
+      if (s) {
+        if (!newAdTitle) setNewAdTitle(s.title);
+        if (!newAdAdvertiser) setNewAdAdvertiser(s.providerName);
+        if (!newAdMediaUrl && s.image) {
+          setNewAdMediaUrl(s.image);
+          setNewAdType('image');
+        }
+        if (!newAdCaption) setNewAdCaption(s.description || '');
+        setNewAdCategory(s.category || 'Pet Care');
+        setNewAdCtaText(`Book Service (${s.price}) 🩺`);
+        setNewAdCtaUrl(`https://animandler.app/service/${s.id}`);
+      }
+    } else if (targetType === 'event') {
+      const ev = events.find((item) => item.id === targetId);
+      if (ev) {
+        if (!newAdTitle) setNewAdTitle(ev.title);
+        if (!newAdAdvertiser) setNewAdAdvertiser(ev.organizerName || 'Animandler Events');
+        if (!newAdMediaUrl && ev.image) {
+          setNewAdMediaUrl(ev.image);
+          setNewAdType('image');
+        }
+        if (!newAdCaption) setNewAdCaption(`${ev.date} • ${ev.location}`);
+        setNewAdCategory(ev.category || 'Pet Event');
+        setNewAdCtaText('Join Event 📅');
+        setNewAdCtaUrl(`https://animandler.app/event/${ev.id}`);
+      }
+    } else if (targetType === 'post') {
+      const post = posts.find((item) => item.id === targetId);
+      if (post) {
+        if (!newAdTitle) setNewAdTitle(`Featured: ${post.animalName}`);
+        if (!newAdAdvertiser) setNewAdAdvertiser(post.animalName);
+        if (!newAdMediaUrl) {
+          const media = post.videoUrl || post.imageUrl || post.animalAvatar;
+          if (media) {
+            setNewAdMediaUrl(media);
+            setNewAdType(post.videoUrl ? 'video' : 'image');
+          }
+        }
+        if (!newAdCaption) setNewAdCaption(post.caption || '');
+        setNewAdCategory('Pet Video');
+        setNewAdCtaText('View Post 🐾');
+        setNewAdCtaUrl(`https://animandler.app/post/${post.id}`);
+      }
+    }
+  };
+
+  const handleCreateAd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAdTitle || !newAdAdvertiser || !newAdMediaUrl) {
-      setAdFormMsg("Please complete all required fields.");
+    if (!newAdTitle.trim() || !newAdAdvertiser.trim() || !newAdMediaUrl.trim()) {
+      setAdFormMsg("Title, Advertiser Name, and Media URL are required.");
+      return;
+    }
+    if (newAdTargetType !== 'external' && !newAdTargetId) {
+      setAdFormMsg(`Please select a ${newAdTargetType} to link this ad to, or switch Destination to External Link.`);
       return;
     }
 
-    adminFetch(`${API_URL}/api/admin/ads`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: newAdTitle,
-        advertiserName: newAdAdvertiser,
-        advertiserAvatar: newAdAvatar,
-        adType: newAdType,
-        mediaUrl: newAdMediaUrl,
-        caption: newAdCaption,
-        category: newAdCategory,
-        sponsorBadge: newAdBadge,
-        ctaText: newAdCtaText,
-        ctaUrl: newAdCtaUrl,
-        targetType: 'external',
-      })
-    })
-      .then(res => res.json())
-      .then(() => {
-        setShowCreateAdModal(false);
-        setNewAdTitle('');
-        setNewAdAdvertiser('');
-        setNewAdMediaUrl('');
-        setNewAdCaption('');
-        setAdFormMsg('');
-        fetchDashboardData();
-      })
-      .catch(err => console.error("Failed to create ad:", err));
+    try {
+      const endpoint = editingAdId ? `${API_URL}/api/admin/ads/${editingAdId}` : `${API_URL}/api/admin/ads`;
+      const method = editingAdId ? 'PUT' : 'POST';
+      const linkedProd =
+        newAdTargetType === 'product' ? products.find((p) => p.id === newAdTargetId) : undefined;
+      const linkedServ =
+        newAdTargetType === 'service' ? services.find((s) => s.id === newAdTargetId) : undefined;
+      const ctaPrice = linkedProd
+        ? `${linkedProd.currency || '$'}${linkedProd.price}`
+        : linkedServ
+        ? linkedServ.price
+        : undefined;
+
+      const res = await adminFetch(endpoint, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: newAdTitle.trim(),
+          advertiserName: newAdAdvertiser.trim(),
+          advertiserAvatar: newAdAvatar.trim(),
+          adType: newAdType,
+          mediaUrl: newAdMediaUrl.trim(),
+          caption: newAdCaption.trim(),
+          category: newAdCategory,
+          sponsorBadge: newAdBadge.trim() || 'Sponsored',
+          ctaText: newAdCtaText.trim() || 'Learn More',
+          ctaUrl: newAdCtaUrl.trim() || 'https://animandler.app',
+          ctaPrice,
+          targetType: newAdTargetType,
+          targetId: newAdTargetType === 'external' ? undefined : newAdTargetId,
+          placements: newAdPlacements,
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAdFormMsg(data?.error || 'Failed to save ad campaign.');
+        return;
+      }
+
+      const wasEdit = Boolean(editingAdId);
+      setShowCreateAdModal(false);
+      setEditingAdId(null);
+      setNewAdTitle('');
+      setNewAdAdvertiser('');
+      setNewAdMediaUrl('');
+      setNewAdCaption('');
+      setNewAdTargetId('');
+      setAdFormMsg('');
+      setPromoNotice({
+        type: 'success',
+        text: wasEdit
+          ? `Updated campaign "${data?.ad?.title || newAdTitle}".`
+          : `Published "${data?.ad?.title || newAdTitle}" to ${newAdPlacements.join(' & ').toUpperCase()}.`,
+      });
+      fetchDashboardData();
+    } catch (err: any) {
+      setAdFormMsg(err?.message || 'Network error while saving ad campaign.');
+    }
   };
 
-  const handleQuickPromote = (targetType: 'post' | 'event' | 'service', targetId: string) => {
-    adminFetch(`${API_URL}/api/admin/ads/promote`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetType, targetId })
-    })
-      .then(res => res.json())
-      .then(() => {
-        alert(`Successfully boosted this ${targetType} to the vertical feed ads!`);
-        fetchDashboardData();
-      })
-      .catch(err => console.error("Failed to promote item:", err));
+  const handleQuickPromote = async (
+    targetType: 'product' | 'post' | 'event' | 'service',
+    targetId: string,
+    opts?: {
+      placements?: ('feed' | 'explore')[];
+      customCtaText?: string;
+      sponsorBadge?: string;
+    }
+  ) => {
+    const key = `${targetType}:${targetId}`;
+    setPromotingTargetKey(key);
+    try {
+      const res = await adminFetch(`${API_URL}/api/admin/ads/promote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetType,
+          targetId,
+          placements: opts?.placements || ['feed', 'explore'],
+          customCtaText: opts?.customCtaText?.trim() || undefined,
+          sponsorBadge: opts?.sponsorBadge?.trim() || undefined,
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || `Failed to promote ${targetType}`);
+      }
+      setPromoNotice({
+        type: 'success',
+        text: `Promoted ${targetType} "${data?.ad?.title || targetId}" to ${
+          (data?.ad?.placements || opts?.placements || ['feed', 'explore']).join(' & ')
+        }!`,
+      });
+      fetchDashboardData();
+    } catch (err: any) {
+      setPromoNotice({
+        type: 'error',
+        text: err?.message || `Failed to promote ${targetType}.`,
+      });
+    } finally {
+      setPromotingTargetKey(null);
+    }
   };
 
   const handleAddSound = (e: React.FormEvent) => {
@@ -1152,6 +1407,38 @@ export default function App() {
 
         {/* Scrollable Dashboard View */}
         <div className="dashboard-scroll">
+          {promoNotice && activeTab !== 'ads' && (
+            <div style={{
+              marginBottom: 16,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: promoNotice.type === 'success' ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.16)',
+              border: `1px solid ${promoNotice.type === 'success' ? '#10b981' : '#f59e0b'}`,
+              color: promoNotice.type === 'success' ? '#34d399' : '#fbbf24',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              fontSize: '0.86rem',
+              fontWeight: 600,
+            }}>
+              <span>{promoNotice.text}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button
+                  onClick={() => setActiveTab('ads')}
+                  style={{ background: 'rgba(56, 189, 248, 0.16)', border: '1px solid #38bdf8', color: '#38bdf8', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700 }}
+                >
+                  Open Ads Studio
+                </button>
+                <button
+                  onClick={() => setPromoNotice(null)}
+                  style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2 }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          )}
           {activeTab === 'dashboard' && (
             <>
               <div style={{ marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1282,7 +1569,17 @@ export default function App() {
                     Manage company advertising (vets, animal hospitals, brands), promote artist songs in the sound picker, and boost user content to the feed.
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: 12 }}>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  <button 
+                    onClick={() => {
+                      setPromoCatalogTab('product');
+                      setPromoCatalogSearch('');
+                      setShowPromoteCatalogModal(true);
+                    }}
+                    style={{ background: 'rgba(245, 158, 11, 0.16)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '10px 18px', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <Megaphone size={16} /> Promote Product / Item
+                  </button>
                   <button 
                     onClick={() => setShowAddSoundModal(true)}
                     style={{ background: 'rgba(168, 85, 247, 0.15)', border: '1px solid #a855f7', color: '#c084fc', padding: '10px 18px', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 8 }}
@@ -1290,13 +1587,37 @@ export default function App() {
                     <Music size={16} /> + Add Artist Song
                   </button>
                   <button 
-                    onClick={() => setShowCreateAdModal(true)}
+                    onClick={() => openCreateAdModal()}
                     style={{ background: 'linear-gradient(135deg, #06b6d4, #3b82f6)', border: 'none', color: 'white', padding: '10px 20px', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 4px 14px rgba(6, 182, 212, 0.4)' }}
                   >
                     <Plus size={18} /> + Create Ad Campaign
                   </button>
                 </div>
               </div>
+
+              {promoNotice && (
+                <div style={{
+                  marginBottom: 16,
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  background: promoNotice.type === 'success' ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.16)',
+                  border: `1px solid ${promoNotice.type === 'success' ? '#10b981' : '#f59e0b'}`,
+                  color: promoNotice.type === 'success' ? '#34d399' : '#fbbf24',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '0.86rem',
+                  fontWeight: 600,
+                }}>
+                  <span>{promoNotice.text}</span>
+                  <button
+                    onClick={() => setPromoNotice(null)}
+                    style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2 }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
 
               {/* Ads Performance KPI Metric Cards */}
               <div className="metric-grid" style={{ marginBottom: '1.5rem' }}>
@@ -1408,8 +1729,8 @@ export default function App() {
                       <thead>
                         <tr>
                           <th>Advertiser / Company</th>
-                          <th>Ad Format</th>
-                          <th>Headline &amp; Copy</th>
+                          <th>Format &amp; Placements</th>
+                          <th>Headline &amp; Target</th>
                           <th>Sponsor Badge</th>
                           <th>Call To Action</th>
                           <th>Performance</th>
@@ -1418,7 +1739,9 @@ export default function App() {
                         </tr>
                       </thead>
                       <tbody>
-                        {ads.filter(a => adsFilter === 'all' || a.adType === adsFilter).map(ad => (
+                        {ads.filter(a => adsFilter === 'all' || a.adType === adsFilter).map(ad => {
+                          const adPlacements = Array.isArray(ad.placements) && ad.placements.length > 0 ? ad.placements : ['feed', 'explore'];
+                          return (
                           <tr key={ad.id}>
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1436,22 +1759,49 @@ export default function App() {
                               </div>
                             </td>
                             <td>
-                              <span style={{
-                                padding: '4px 10px',
-                                borderRadius: 6,
-                                fontSize: '0.78rem',
-                                fontWeight: 700,
-                                background: ad.adType === 'video' ? 'rgba(59, 130, 246, 0.15)' : ad.adType === 'image' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(236, 72, 153, 0.15)',
-                                color: ad.adType === 'video' ? '#60a5fa' : ad.adType === 'image' ? '#34d399' : '#f472b6',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4
-                              }}>
-                                {ad.adType === 'video' ? '🎬 Vertical Video' : ad.adType === 'image' ? '🖼️ Picture Ad' : '🎵 Audio Ad'}
-                              </span>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+                                <span style={{
+                                  padding: '4px 10px',
+                                  borderRadius: 6,
+                                  fontSize: '0.78rem',
+                                  fontWeight: 700,
+                                  background: ad.adType === 'video' ? 'rgba(59, 130, 246, 0.15)' : ad.adType === 'image' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(168, 85, 247, 0.15)',
+                                  color: ad.adType === 'video' ? '#60a5fa' : ad.adType === 'image' ? '#34d399' : '#c084fc',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4
+                                }}>
+                                  {ad.adType === 'video' ? '🎬 Vertical Video' : ad.adType === 'image' ? '🖼️ Picture Ad' : '🎵 Audio Ad'}
+                                </span>
+                                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                                  {adPlacements.includes('feed') && (
+                                    <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: 'rgba(56,189,248,0.12)', color: '#38bdf8' }}>
+                                      Home Feed
+                                    </span>
+                                  )}
+                                  {adPlacements.includes('explore') && (
+                                    <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: 'rgba(45,212,191,0.12)', color: '#2dd4bf' }}>
+                                      Explore
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </td>
                             <td style={{ maxWidth: 260 }}>
-                              <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)', marginBottom: 2 }}>{ad.title}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                                <span style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', padding: '2px 6px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', color: '#e2e8f0' }}>
+                                  {ad.targetType === 'product'
+                                    ? 'Product'
+                                    : ad.targetType === 'service'
+                                    ? 'Service'
+                                    : ad.targetType === 'event'
+                                    ? 'Event'
+                                    : ad.targetType === 'post'
+                                    ? 'Post'
+                                    : 'External'}
+                                </span>
+                                <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ad.title}</div>
+                              </div>
                               <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {ad.caption}
                               </p>
@@ -1485,7 +1835,10 @@ export default function App() {
                             </td>
                             <td>
                               <div style={{ fontSize: '0.82rem' }}>
-                                <div>👁️ <strong>{(Number(ad.impressions) || 0).toLocaleString()}</strong> views</div>
+                                <div>👁️ <strong>{(Number(ad.impressions) || 0).toLocaleString()}</strong> impr</div>
+                                {Number(ad.views || 0) > 0 && (
+                                  <div style={{ color: '#2dd4bf' }}>▶️ <strong>{Number(ad.views).toLocaleString()}</strong> views</div>
+                                )}
                                 <div style={{ color: '#fbbf24' }}>👆 <strong>{(Number(ad.clicks) || 0).toLocaleString()}</strong> clicks</div>
                               </div>
                             </td>
@@ -1509,6 +1862,13 @@ export default function App() {
                             <td>
                               <div style={{ display: 'flex', gap: 6 }}>
                                 <button
+                                  onClick={() => openEditAdModal(ad)}
+                                  title="Edit Ad Campaign"
+                                  style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10b981', color: '#34d399', padding: '6px 10px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}
+                                >
+                                  <Edit3 size={13} /> Edit
+                                </button>
+                                <button
                                   onClick={() => setSelectedAdForPreview(ad)}
                                   title="Preview Vertical Mobile Card"
                                   style={{ background: 'rgba(56, 189, 248, 0.15)', border: '1px solid #38bdf8', color: '#38bdf8', padding: '6px 10px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}
@@ -1525,7 +1885,8 @@ export default function App() {
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1892,12 +2253,21 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody>
-                      {products.map((prod) => (
+                      {products.map((prod) => {
+                        const isPromoted = ads.some((a) => a.status === 'active' && a.targetType === 'product' && a.targetId === prod.id);
+                        return (
                         <tr key={prod.id}>
                           <td style={{ fontWeight: 600 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                               <img src={prod.image || 'https://images.unsplash.com/photo-1545249390-6bdfa286032f?w=100&auto=format&fit=crop&q=80'} alt={prod.title} style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'cover' }} />
-                              <div>{prod.title}</div>
+                              <div>
+                                <div>{prod.title}</div>
+                                {isPromoted && (
+                                  <span style={{ fontSize: '0.68rem', fontWeight: 700, color: '#fbbf24', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '1px 6px', borderRadius: 4, display: 'inline-block', marginTop: 2 }}>
+                                    Active Ad
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </td>
                           <td style={{ color: 'var(--text-secondary)' }}>{prod.category}</td>
@@ -1911,6 +2281,14 @@ export default function App() {
                           <td>
                             <div style={{ display: 'flex', gap: 8 }}>
                               <button
+                                onClick={() => handleQuickPromote('product', prod.id)}
+                                disabled={promotingTargetKey === `product:${prod.id}`}
+                                style={{ background: 'rgba(245, 158, 11, 0.15)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '6px 12px', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
+                                title="Promote product into Home Feed and Explore ads"
+                              >
+                                <Megaphone size={14} /> {promotingTargetKey === `product:${prod.id}` ? 'Boosting...' : isPromoted ? 'Promote Again' : 'Promote'}
+                              </button>
+                              <button
                                 onClick={() => handleDeleteProduct(prod.id)}
                                 style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '6px 12px', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
                               >
@@ -1919,7 +2297,8 @@ export default function App() {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -2721,12 +3100,15 @@ export default function App() {
         </div>
       )}
 
-      {/* 4. Create Ad Campaign Modal (with Live Smartphone Preview) */}
+      {/* 4. Create / Edit Ad Campaign Modal (with File Upload, Target Picker & Live Preview) */}
       {showCreateAdModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: 900, maxHeight: '90vh', overflowY: 'auto', padding: '2rem', position: 'relative' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: 940, maxHeight: '90vh', overflowY: 'auto', padding: '2rem', position: 'relative' }}>
             <button 
-              onClick={() => setShowCreateAdModal(false)}
+              onClick={() => {
+                setShowCreateAdModal(false);
+                setEditingAdId(null);
+              }}
               style={{ position: 'absolute', top: 16, right: 16, background: 'rgba(255,255,255,0.1)', border: 'none', color: 'white', width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >
               <X size={18} />
@@ -2735,15 +3117,17 @@ export default function App() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
               <Megaphone color="#06b6d4" size={24} />
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800 }}>Create Vertical Ad Campaign</h3>
+                <h3 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800 }}>
+                  {editingAdId ? 'Edit Ad Campaign' : 'Create Sponsored Ad Campaign'}
+                </h3>
                 <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  Launch sponsored ads for veterinary hospitals, pet clinics, animal brands, or promoted handlers.
+                  Launch or edit ads for veterinary clinics, brands, or custom creative linked directly to an in-app Product, Service, Event, or Post.
                 </p>
               </div>
             </div>
 
             {adFormMsg && (
-              <div style={{ padding: '8px 14px', background: 'rgba(239, 68, 68, 0.2)', border: '1px solid #ef4444', borderRadius: 8, color: '#fca5a5', fontSize: '0.85rem', marginBottom: 16 }}>
+              <div style={{ padding: '8px 14px', background: 'rgba(245, 158, 11, 0.16)', border: '1px solid #f59e0b', borderRadius: 8, color: '#fbbf24', fontSize: '0.85rem', marginBottom: 16 }}>
                 {adFormMsg}
               </div>
             )}
@@ -2751,6 +3135,98 @@ export default function App() {
             <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: 24, alignItems: 'start' }}>
               {/* Form Column */}
               <form onSubmit={handleCreateAd} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                      Ad Destination Type
+                    </label>
+                    <select
+                      value={newAdTargetType}
+                      onChange={(e) => {
+                        const next = e.target.value as 'external' | 'product' | 'service' | 'event' | 'post';
+                        setNewAdTargetType(next);
+                        setNewAdTargetId('');
+                      }}
+                      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '10px 14px', color: 'white', width: '100%', fontSize: '0.9rem', cursor: 'pointer' }}
+                    >
+                      <option value="external">External Link / Website / Phone</option>
+                      <option value="product">In-App Product</option>
+                      <option value="service">In-App Service</option>
+                      <option value="event">In-App Event</option>
+                      <option value="post">In-App Post / Video</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                      Placements *
+                    </label>
+                    <div style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
+                      {(['feed', 'explore'] as const).map((pl) => {
+                        const active = newAdPlacements.includes(pl);
+                        return (
+                          <button
+                            key={pl}
+                            type="button"
+                            onClick={() => setNewAdPlacements((prev) => togglePlacementInList(prev, pl))}
+                            style={{
+                              flex: 1,
+                              padding: '8px 10px',
+                              borderRadius: 8,
+                              border: `1px solid ${active ? '#06b6d4' : 'var(--border-color)'}`,
+                              background: active ? 'rgba(6, 182, 212, 0.16)' : 'rgba(255,255,255,0.04)',
+                              color: active ? '#38bdf8' : 'var(--text-secondary)',
+                              fontWeight: 700,
+                              fontSize: '0.8rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {pl === 'feed' ? 'Home Feed' : 'Explore'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {newAdTargetType !== 'external' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                      Select {newAdTargetType.toUpperCase()} to Link *
+                    </label>
+                    <select
+                      value={newAdTargetId}
+                      onChange={(e) => handleSelectAdTargetItem(newAdTargetType, e.target.value)}
+                      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '10px 14px', color: 'white', width: '100%', fontSize: '0.9rem', cursor: 'pointer' }}
+                    >
+                      <option value="">-- Choose {newAdTargetType} --</option>
+                      {newAdTargetType === 'product' &&
+                        products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.title} ({p.currency || '$'}{p.price}) — {p.sellerName}
+                          </option>
+                        ))}
+                      {newAdTargetType === 'service' &&
+                        services.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.title} ({s.price}) — {s.providerName}
+                          </option>
+                        ))}
+                      {newAdTargetType === 'event' &&
+                        events.map((ev) => (
+                          <option key={ev.id} value={ev.id}>
+                            {ev.title} ({ev.date})
+                          </option>
+                        ))}
+                      {newAdTargetType === 'post' &&
+                        posts.map((post) => (
+                          <option key={post.id} value={post.id}>
+                            @{post.animalName} — {(post.caption || '').slice(0, 45)}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
                     Company / Advertiser Name *
@@ -2800,12 +3276,28 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                    Media File URL ({newAdType === 'video' ? 'Direct .mp4 video URL' : newAdType === 'image' ? 'Vertical image URL' : 'Audio .mp3 URL'}) *
-                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Media File URL ({newAdType === 'video' ? 'Direct .mp4 video URL' : newAdType === 'image' ? 'Image / Banner URL' : 'Audio .mp3 URL'}) *
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 6, background: 'rgba(6, 182, 212, 0.16)', border: '1px solid #06b6d4', color: '#38bdf8', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
+                      <Upload size={12} /> {uploadingAdMedia ? 'Uploading...' : 'Upload Media'}
+                      <input
+                        type="file"
+                        accept="video/*,image/*,audio/*"
+                        disabled={uploadingAdMedia}
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          handleUploadAdAsset(file, 'media');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
                   <input
                     type="url"
-                    placeholder="https://.../video.mp4 or image.jpg"
+                    placeholder="https://.../video.mp4 or image.jpg (or click Upload Media)"
                     value={newAdMediaUrl}
                     onChange={e => setNewAdMediaUrl(e.target.value)}
                     required
@@ -2814,9 +3306,25 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                    Advertiser Logo / Avatar URL
-                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Advertiser Logo / Avatar URL
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 6, background: 'rgba(255,255,255,0.08)', border: '1px solid var(--border-color)', color: '#cbd5e1', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}>
+                      <Upload size={12} /> {uploadingAdLogo ? 'Uploading...' : 'Upload Logo'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingAdLogo}
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          handleUploadAdAsset(file, 'avatar');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
                   <input
                     type="url"
                     value={newAdAvatar}
@@ -2894,9 +3402,10 @@ export default function App() {
 
                 <button
                   type="submit"
+                  disabled={uploadingAdMedia || uploadingAdLogo}
                   style={{ background: 'linear-gradient(135deg, #06b6d4, #3b82f6)', border: 'none', color: 'white', padding: '12px 20px', borderRadius: 8, fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer', marginTop: 8, boxShadow: '0 4px 14px rgba(6, 182, 212, 0.4)' }}
                 >
-                  Publish Vertical Ad to Feed 🚀
+                  {editingAdId ? 'Save Campaign Changes' : 'Publish Sponsored Ad Campaign 🚀'}
                 </button>
               </form>
 
@@ -2967,14 +3476,14 @@ export default function App() {
 
                     {/* High Converting CTA Button */}
                     <div style={{
-                      background: 'linear-gradient(135deg, #06b6d4, #ff2b54)',
+                      background: 'linear-gradient(135deg, #06b6d4, #0d9488)',
                       color: 'white',
                       textAlign: 'center',
                       padding: '10px 14px',
                       borderRadius: 10,
                       fontWeight: 800,
                       fontSize: '0.82rem',
-                      boxShadow: '0 4px 15px rgba(6, 182, 212, 0.5)',
+                      boxShadow: '0 4px 15px rgba(6, 182, 212, 0.45)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -2985,6 +3494,268 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4B. Quick-Promote Catalog Modal (Products, Services, Events, Posts) */}
+      {showPromoteCatalogModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', zIndex: 1120, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: 820, maxHeight: '88vh', display: 'flex', flexDirection: 'column', padding: '1.75rem', position: 'relative' }}>
+            <button
+              onClick={() => setShowPromoteCatalogModal(false)}
+              style={{ position: 'absolute', top: 16, right: 16, background: 'rgba(255,255,255,0.1)', border: 'none', color: 'white', width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            >
+              <X size={18} />
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+              <Megaphone color="#fbbf24" size={24} />
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 800 }}>Promote Marketplace Item, Event, or Post</h3>
+                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                  Choose placement, optional Sponsor badge &amp; CTA, then click Promote on any item below.
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 14, padding: 12, borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: 4 }}>Placements</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {(['feed', 'explore'] as const).map((pl) => {
+                    const active = promoPlacements.includes(pl);
+                    return (
+                      <button
+                        key={pl}
+                        type="button"
+                        onClick={() => setPromoPlacements((prev) => togglePlacementInList(prev, pl))}
+                        style={{
+                          flex: 1,
+                          padding: '6px 8px',
+                          borderRadius: 6,
+                          border: `1px solid ${active ? '#fbbf24' : 'var(--border-color)'}`,
+                          background: active ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                          color: active ? '#fbbf24' : 'var(--text-secondary)',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {pl === 'feed' ? 'Home Feed' : 'Explore'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: 4 }}>Sponsor Badge</label>
+                <input
+                  type="text"
+                  value={promoSponsorBadge}
+                  onChange={(e) => setPromoSponsorBadge(e.target.value)}
+                  placeholder="Sponsored"
+                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: '0.82rem', boxSizing: 'border-box' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: 4 }}>Custom CTA (optional)</label>
+                <input
+                  type="text"
+                  value={promoCustomCta}
+                  onChange={(e) => setPromoCustomCta(e.target.value)}
+                  placeholder="Leave blank for auto CTA"
+                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: '0.82rem', boxSizing: 'border-box' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {([
+                  { id: 'product', label: `🛍️ Products (${products.length})` },
+                  { id: 'service', label: `🩺 Services (${services.length})` },
+                  { id: 'event', label: `📅 Events (${events.length})` },
+                  { id: 'post', label: `🎬 Posts (${posts.length})` },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setPromoCatalogTab(tab.id)}
+                    style={{
+                      padding: '7px 12px',
+                      borderRadius: 8,
+                      border: `1px solid ${promoCatalogTab === tab.id ? '#38bdf8' : 'var(--border-color)'}`,
+                      background: promoCatalogTab === tab.id ? 'rgba(56, 189, 248, 0.16)' : 'rgba(255,255,255,0.04)',
+                      color: promoCatalogTab === tab.id ? '#38bdf8' : 'var(--text-secondary)',
+                      fontWeight: 700,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder={`Filter ${promoCatalogTab}s...`}
+                value={promoCatalogSearch}
+                onChange={(e) => setPromoCatalogSearch(e.target.value)}
+                style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: '0.82rem', minWidth: 200 }}
+              />
+            </div>
+
+            <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 4 }}>
+              {promoCatalogTab === 'product' &&
+                products
+                  .filter((p) =>
+                    !promoCatalogSearch.trim() ||
+                    p.title.toLowerCase().includes(promoCatalogSearch.toLowerCase()) ||
+                    p.sellerName.toLowerCase().includes(promoCatalogSearch.toLowerCase())
+                  )
+                  .map((prod) => {
+                    const activePromo = ads.some((a) => a.status === 'active' && a.targetType === 'product' && a.targetId === prod.id);
+                    const busy = promotingTargetKey === `product:${prod.id}`;
+                    return (
+                      <div key={prod.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                          <img src={prod.image || 'https://images.unsplash.com/photo-1545249390-6bdfa286032f?w=100&auto=format&fit=crop&q=80'} alt={prod.title} style={{ width: 42, height: 42, borderRadius: 8, objectFit: 'cover' }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{prod.title}</div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{prod.category} • {prod.currency || '$'}{prod.price} • Seller: {prod.sellerName}</div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            await handleQuickPromote('product', prod.id, {
+                              placements: promoPlacements,
+                              customCtaText: promoCustomCta,
+                              sponsorBadge: promoSponsorBadge,
+                            });
+                            setShowPromoteCatalogModal(false);
+                          }}
+                          style={{ background: 'rgba(245, 158, 11, 0.16)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '7px 14px', borderRadius: 8, fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}
+                        >
+                          <Megaphone size={14} /> {busy ? 'Promoting...' : activePromo ? 'Promote Again' : 'Promote'}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+              {promoCatalogTab === 'service' &&
+                services
+                  .filter((s) =>
+                    !promoCatalogSearch.trim() ||
+                    s.title.toLowerCase().includes(promoCatalogSearch.toLowerCase()) ||
+                    s.providerName.toLowerCase().includes(promoCatalogSearch.toLowerCase())
+                  )
+                  .map((serv) => {
+                    const busy = promotingTargetKey === `service:${serv.id}`;
+                    return (
+                      <div key={serv.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                          <img src={serv.image || 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?w=100&fit=crop'} alt={serv.title} style={{ width: 42, height: 42, borderRadius: 8, objectFit: 'cover' }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#fff' }}>{serv.title}</div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{serv.category} • {serv.price} • {serv.providerName}</div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            await handleQuickPromote('service', serv.id, {
+                              placements: promoPlacements,
+                              customCtaText: promoCustomCta,
+                              sponsorBadge: promoSponsorBadge,
+                            });
+                            setShowPromoteCatalogModal(false);
+                          }}
+                          style={{ background: 'rgba(245, 158, 11, 0.16)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '7px 14px', borderRadius: 8, fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}
+                        >
+                          <Megaphone size={14} /> {busy ? 'Promoting...' : 'Promote'}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+              {promoCatalogTab === 'event' &&
+                events
+                  .filter((ev) =>
+                    !promoCatalogSearch.trim() ||
+                    ev.title.toLowerCase().includes(promoCatalogSearch.toLowerCase()) ||
+                    ev.location.toLowerCase().includes(promoCatalogSearch.toLowerCase())
+                  )
+                  .map((ev) => {
+                    const busy = promotingTargetKey === `event:${ev.id}`;
+                    return (
+                      <div key={ev.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                          <img src={ev.image || 'https://images.unsplash.com/photo-1548767797-d8c844163c4c?w=150&fit=crop'} alt={ev.title} style={{ width: 42, height: 42, borderRadius: 8, objectFit: 'cover' }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#fff' }}>{ev.title}</div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{ev.date} • {ev.location}</div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            await handleQuickPromote('event', ev.id, {
+                              placements: promoPlacements,
+                              customCtaText: promoCustomCta,
+                              sponsorBadge: promoSponsorBadge,
+                            });
+                            setShowPromoteCatalogModal(false);
+                          }}
+                          style={{ background: 'rgba(245, 158, 11, 0.16)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '7px 14px', borderRadius: 8, fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}
+                        >
+                          <Megaphone size={14} /> {busy ? 'Promoting...' : 'Promote'}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+              {promoCatalogTab === 'post' &&
+                posts
+                  .filter((p) =>
+                    !promoCatalogSearch.trim() ||
+                    p.animalName.toLowerCase().includes(promoCatalogSearch.toLowerCase()) ||
+                    (p.caption || '').toLowerCase().includes(promoCatalogSearch.toLowerCase())
+                  )
+                  .map((post) => {
+                    const busy = promotingTargetKey === `post:${post.id}`;
+                    return (
+                      <div key={post.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                          <img src={post.imageUrl || post.animalAvatar} alt={post.animalName} style={{ width: 42, height: 42, borderRadius: 8, objectFit: 'cover' }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#fff' }}>{post.animalName}</div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{post.caption}</div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            await handleQuickPromote('post', post.id, {
+                              placements: promoPlacements,
+                              customCtaText: promoCustomCta,
+                              sponsorBadge: promoSponsorBadge,
+                            });
+                            setShowPromoteCatalogModal(false);
+                          }}
+                          style={{ background: 'rgba(245, 158, 11, 0.16)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '7px 14px', borderRadius: 8, fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}
+                        >
+                          <Megaphone size={14} /> {busy ? 'Promoting...' : 'Promote'}
+                        </button>
+                      </div>
+                    );
+                  })}
             </div>
           </div>
         </div>
@@ -3193,7 +3964,7 @@ export default function App() {
                   target="_blank"
                   rel="noreferrer"
                   style={{
-                    background: 'linear-gradient(135deg, #06b6d4, #ff2b54)',
+                    background: 'linear-gradient(135deg, #06b6d4, #0d9488)',
                     color: 'white',
                     textAlign: 'center',
                     padding: '12px 18px',
