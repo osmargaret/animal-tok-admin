@@ -361,9 +361,83 @@ export default function App() {
   const [inviteRole, setInviteRole] = useState<'admin' | 'moderator'>('moderator');
   const [inviteMsg, setInviteMsg] = useState('');
 
+  // Admin Authentication State
+  const [adminToken, setAdminToken] = useState<string>(() => localStorage.getItem('animaltok_admin_token') || '');
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [authName, setAuthName] = useState('System Admin');
+  const [authEmail, setAuthEmail] = useState('admin@animandler.com');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const handleAdminSignOut = () => {
+    localStorage.removeItem('animaltok_admin_token');
+    setAdminToken('');
+    setAuthPassword('');
+  };
+
+  const adminFetch = async (url: string, options: RequestInit = {}) => {
+    const token = localStorage.getItem('animaltok_admin_token') || adminToken;
+    const headers: Record<string, string> = {
+      ...((options.headers as Record<string, string>) || {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      handleAdminSignOut();
+      throw new Error('Admin session expired. Please sign in again.');
+    }
+    return res;
+  };
+
+  useEffect(() => {
+    setCheckingAuth(true);
+    fetch(`${API_URL}/api/admin/auth/status`)
+      .then((res) => res.json())
+      .then((data) => {
+        setNeedsSetup(Boolean(data?.needsSetup));
+      })
+      .catch(() => {})
+      .finally(() => setCheckingAuth(false));
+  }, [adminToken]);
+
+  const handleAdminAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthBusy(true);
+    try {
+      const endpoint = needsSetup ? '/api/admin/auth/setup' : '/api/admin/auth/login';
+      const payload = needsSetup
+        ? { name: authName, email: authEmail, password: authPassword }
+        : { email: authEmail, password: authPassword };
+      const res = await fetch(`${API_URL}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.token) {
+        setAuthError(data?.error || 'Authentication failed.');
+        return;
+      }
+      localStorage.setItem('animaltok_admin_token', data.token);
+      setAdminToken(data.token);
+      if (data.admin?.email) setAdminEmail(data.admin.email);
+      if (data.admin?.name) setAdminName(data.admin.name);
+      setNeedsSetup(false);
+      setAuthPassword('');
+    } catch (err: any) {
+      setAuthError(err?.message || 'Unable to reach backend API.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const fetchDashboardData = () => {
+    if (!(localStorage.getItem('animaltok_admin_token') || adminToken)) return;
     setLoading(true);
-    fetch(`${API_URL}/api/admin/dashboard`)
+    adminFetch(`${API_URL}/api/admin/dashboard`)
       .then(res => res.json())
       .then(data => {
         if (data.stats) setStats(data.stats);
@@ -389,7 +463,7 @@ export default function App() {
 
   const handleToggleAdStatus = (adId: string, currentStatus: string) => {
     const nextStatus = currentStatus === 'active' ? 'paused' : 'active';
-    fetch(`${API_URL}/api/admin/ads/${adId}`, {
+    adminFetch(`${API_URL}/api/admin/ads/${adId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: nextStatus })
@@ -401,7 +475,7 @@ export default function App() {
 
   const handleDeleteAd = (adId: string) => {
     if (!window.confirm("Are you sure you want to delete this ad campaign?")) return;
-    fetch(`${API_URL}/api/admin/ads/${adId}`, { method: 'DELETE' })
+    adminFetch(`${API_URL}/api/admin/ads/${adId}`, { method: 'DELETE' })
       .then(res => res.json())
       .then(() => fetchDashboardData())
       .catch(err => console.error("Failed to delete ad:", err));
@@ -414,7 +488,7 @@ export default function App() {
       return;
     }
 
-    fetch(`${API_URL}/api/admin/ads`, {
+    adminFetch(`${API_URL}/api/admin/ads`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -445,7 +519,7 @@ export default function App() {
   };
 
   const handleQuickPromote = (targetType: 'post' | 'event' | 'service', targetId: string) => {
-    fetch(`${API_URL}/api/admin/ads/promote`, {
+    adminFetch(`${API_URL}/api/admin/ads/promote`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ targetType, targetId })
@@ -465,7 +539,7 @@ export default function App() {
       return;
     }
 
-    fetch(`${API_URL}/api/admin/sounds`, {
+    adminFetch(`${API_URL}/api/admin/sounds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -493,7 +567,7 @@ export default function App() {
 
   const handleDeleteSound = (soundId: string) => {
     if (!window.confirm("Remove this sound track from the catalog?")) return;
-    fetch(`${API_URL}/api/admin/sounds/${soundId}`, { method: 'DELETE' })
+    adminFetch(`${API_URL}/api/admin/sounds/${soundId}`, { method: 'DELETE' })
       .then(res => res.json())
       .then(() => fetchDashboardData())
       .catch(err => console.error("Failed to delete sound:", err));
@@ -525,7 +599,7 @@ export default function App() {
   const handleToggleSuspendPost = (post: PostItem, reason?: string) => {
     const isCurrentlySuspended = Boolean(post.isSuspended);
     const nextState = !isCurrentlySuspended;
-    fetch(`${API_URL}/api/admin/posts/${post.id}/suspend`, {
+    adminFetch(`${API_URL}/api/admin/posts/${post.id}/suspend`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -549,7 +623,7 @@ export default function App() {
       setEventFormMsg("Event title is required.");
       return;
     }
-    fetch(`${API_URL}/api/admin/events`, {
+    adminFetch(`${API_URL}/api/admin/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -577,7 +651,7 @@ export default function App() {
 
   const handleDeleteEvent = (eventId: string) => {
     if (!window.confirm("Permanently delete this event from Animandler?")) return;
-    fetch(`${API_URL}/api/admin/events/${eventId}`, { method: 'DELETE' })
+    adminFetch(`${API_URL}/api/admin/events/${eventId}`, { method: 'DELETE' })
       .then(res => res.json())
       .then(() => fetchDashboardData())
       .catch(err => console.error("Failed to delete event:", err));
@@ -590,7 +664,7 @@ export default function App() {
       setProdFormMsg("Product title is required.");
       return;
     }
-    fetch(`${API_URL}/api/admin/products`, {
+    adminFetch(`${API_URL}/api/admin/products`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -615,7 +689,7 @@ export default function App() {
 
   const handleDeleteProduct = (productId: string) => {
     if (!window.confirm("Delete this marketplace product listing?")) return;
-    fetch(`${API_URL}/api/admin/products/${productId}`, { method: 'DELETE' })
+    adminFetch(`${API_URL}/api/admin/products/${productId}`, { method: 'DELETE' })
       .then(res => res.json())
       .then(() => fetchDashboardData())
       .catch(err => console.error("Failed to delete product:", err));
@@ -628,7 +702,7 @@ export default function App() {
       setServFormMsg("Service title is required.");
       return;
     }
-    fetch(`${API_URL}/api/admin/services`, {
+    adminFetch(`${API_URL}/api/admin/services`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -654,21 +728,24 @@ export default function App() {
 
   const handleDeleteService = (serviceId: string) => {
     if (!window.confirm("Delete this pet care service listing?")) return;
-    fetch(`${API_URL}/api/admin/services/${serviceId}`, { method: 'DELETE' })
+    adminFetch(`${API_URL}/api/admin/services/${serviceId}`, { method: 'DELETE' })
       .then(res => res.json())
       .then(() => fetchDashboardData())
       .catch(err => console.error("Failed to delete service:", err));
   };
 
-  // Real-time WebSockets Listener
+  // Real-time WebSockets Listener (only while authenticated)
   useEffect(() => {
+    if (!adminToken) return;
     fetchDashboardData();
 
-    // Connect to backend Socket.IO engine
-    const socket = io(API_URL);
+    const socket = io(API_URL, { auth: { token: adminToken } });
     
     socket.on('connect', () => {
-      console.log("⚡ Connected to real-time Animandler socket engine.");
+      setSocketActive(true);
+    });
+    socket.on('disconnect', () => {
+      setSocketActive(false);
     });
 
     socket.on('followers_updated', () => fetchDashboardData());
@@ -683,10 +760,10 @@ export default function App() {
       clearInterval(interval);
       socket.disconnect();
     };
-  }, []);
+  }, [adminToken]);
 
   const handleToggleVerify = (animalId: string) => {
-    fetch(`${API_URL}/api/admin/animals/${animalId}/verify`, { method: 'POST' })
+    adminFetch(`${API_URL}/api/admin/animals/${animalId}/verify`, { method: 'POST' })
       .then(res => res.json())
       .then(() => fetchDashboardData())
       .catch(err => console.error("Failed to verify animal:", err));
@@ -694,7 +771,7 @@ export default function App() {
 
   const handleUserStatusToggle = (userId: string, currentStatus?: string) => {
     const nextStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
-    fetch(`${API_URL}/api/admin/users/${userId}/status`, {
+    adminFetch(`${API_URL}/api/admin/users/${userId}/status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: nextStatus })
@@ -705,7 +782,7 @@ export default function App() {
   };
 
   const handleSubscriptionChange = (userId: string, plan: string) => {
-    fetch(`${API_URL}/api/admin/users/${userId}/subscription`, {
+    adminFetch(`${API_URL}/api/admin/users/${userId}/subscription`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ subscriptionPlan: plan })
@@ -716,7 +793,7 @@ export default function App() {
   };
 
   const handleReportAction = (reportId: string, action: 'resolved' | 'dismissed') => {
-    fetch(`${API_URL}/api/admin/reports/${reportId}/action`, {
+    adminFetch(`${API_URL}/api/admin/reports/${reportId}/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action })
@@ -727,7 +804,7 @@ export default function App() {
   };
 
   const handleMarketplaceApproval = (type: 'product' | 'service', id: string, status: 'approved' | 'rejected') => {
-    fetch(`${API_URL}/api/admin/marketplace/${type}/${id}/approval`, {
+    adminFetch(`${API_URL}/api/admin/marketplace/${type}/${id}/approval`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status })
@@ -739,7 +816,7 @@ export default function App() {
 
   const confirmDeletePost = () => {
     if (!postToDelete) return;
-    fetch(`${API_URL}/api/admin/posts/${postToDelete}`, { method: 'DELETE' })
+    adminFetch(`${API_URL}/api/admin/posts/${postToDelete}`, { method: 'DELETE' })
       .then(res => res.json())
       .then(() => {
         setPostToDelete(null);
@@ -752,7 +829,7 @@ export default function App() {
     e.preventDefault();
     if (!inviteEmail) return;
 
-    fetch(`${API_URL}/api/admin/team/invite`, {
+    adminFetch(`${API_URL}/api/admin/team/invite`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: inviteEmail, name: inviteName, role: inviteRole })
@@ -776,13 +853,14 @@ export default function App() {
       return;
     }
 
-    fetch(`${API_URL}/api/admin/profile/update`, {
+    adminFetch(`${API_URL}/api/admin/profile/update`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: adminEmail, name: adminName, newPassword })
+      body: JSON.stringify({ email: adminEmail, name: adminName, currentPassword, newPassword })
     })
-      .then(res => res.json())
-      .then(() => {
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Update failed');
         setProfileMsg("Admin credentials updated successfully!");
         setCurrentPassword('');
         setNewPassword('');
@@ -790,7 +868,9 @@ export default function App() {
         setTimeout(() => setProfileMsg(''), 4000);
         fetchDashboardData();
       })
-      .catch(err => console.error("Failed to update profile:", err));
+      .catch(err => {
+        setProfileMsg(err?.message || "Failed to update profile");
+      });
   };
 
   // Real-time Global Search Filtering
@@ -823,6 +903,72 @@ export default function App() {
 
   const pendingReports = reports.filter(r => r.status === 'pending');
   const pendingApprovalsCount = products.filter(p => p.approvalStatus === 'pending').length + services.filter(s => s.approvalStatus === 'pending').length;
+
+  if (!adminToken) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#0b0f17', color: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <form onSubmit={handleAdminAuthSubmit} style={{ width: '100%', maxWidth: 420, background: '#111827', border: '1px solid #1f2937', borderRadius: 16, padding: 28 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
+            <div style={{ width: 42, height: 42, borderRadius: 12, background: 'linear-gradient(135deg, #38bdf8, #818cf8)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <PawPrint color="white" size={22} />
+            </div>
+            <div>
+              <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>Animandler Admin</h1>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: '#94a3b8' }}>
+                {checkingAuth ? 'Checking backend security...' : needsSetup ? 'One-Time Super Admin Setup' : 'Authorized Staff Sign In'}
+              </p>
+            </div>
+          </div>
+          {needsSetup && (
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: 6 }}>Admin Name</label>
+              <input
+                type="text"
+                value={authName}
+                onChange={(e) => setAuthName(e.target.value)}
+                required
+                style={{ width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid #334155', background: '#0b0f17', color: '#fff', boxSizing: 'border-box' }}
+              />
+            </div>
+          )}
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: 6 }}>Admin Email</label>
+            <input
+              type="email"
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+              required
+              style={{ width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid #334155', background: '#0b0f17', color: '#fff', boxSizing: 'border-box' }}
+            />
+          </div>
+          <div style={{ marginBottom: 18 }}>
+            <label style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', marginBottom: 6 }}>
+              {needsSetup ? 'Create Password (min 8 chars)' : 'Password'}
+            </label>
+            <input
+              type="password"
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              required
+              style={{ width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid #334155', background: '#0b0f17', color: '#fff', boxSizing: 'border-box' }}
+            />
+          </div>
+          {authError && (
+            <div style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 10, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#fbbf24', fontSize: '0.82rem' }}>
+              {authError}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={authBusy || checkingAuth}
+            style={{ width: '100%', padding: '12px 16px', borderRadius: 10, border: 'none', background: '#0284c7', color: '#ffffff', fontWeight: 700, cursor: 'pointer', fontSize: '0.95rem' }}
+          >
+            {authBusy ? 'Signing In...' : needsSetup ? 'Create Admin Account & Enter' : 'Sign In to Dashboard'}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="app-layout">
@@ -889,6 +1035,13 @@ export default function App() {
               {socketActive ? 'Real-Time Socket (Port 5000)' : 'Disconnected'}
             </span>
           </div>
+          <button
+            type="button"
+            onClick={handleAdminSignOut}
+            style={{ marginTop: 10, width: '100%', padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(148,163,184,0.25)', background: 'rgba(15,23,42,0.8)', color: '#cbd5e1', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+          >
+            Sign Out Admin
+          </button>
         </div>
       </aside>
 
