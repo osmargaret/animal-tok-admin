@@ -204,6 +204,9 @@ interface CurrencyPricingDraft {
   threshold: string;
   minCharge: string;
   budgetsCsv: string;
+  tokenPrice: string;
+  tokensPer100Reach: string;
+  tokenPacksCsv: string;
   models: Record<BillingModelKey, AdModelDraft>;
 }
 
@@ -217,6 +220,9 @@ const FALLBACK_AD_PRICING = {
     threshold: 2500,
     minCharge: 100,
     budgets: [2500, 5000, 10000, 25000],
+    tokenPrice: 25,
+    tokensPer100Reach: 10,
+    tokenPacks: [100, 250, 500, 1000],
     models: {
       click: {
         label: 'Pay Per Click (CPC)',
@@ -245,6 +251,9 @@ const FALLBACK_AD_PRICING = {
     threshold: 10,
     minCharge: 1,
     budgets: [10, 25, 50, 100],
+    tokenPrice: 0.05,
+    tokensPer100Reach: 10,
+    tokenPacks: [100, 250, 500, 1000],
     models: {
       click: {
         label: 'Pay Per Click (CPC)',
@@ -287,6 +296,8 @@ function pricingToDraft(raw: any): AdPricingDraftMap {
     }
     const budgets =
       Array.isArray(src.budgets) && src.budgets.length > 0 ? src.budgets : def.budgets;
+    const tokenPacks =
+      Array.isArray(src.tokenPacks) && src.tokenPacks.length > 0 ? src.tokenPacks : def.tokenPacks;
     out[curr] = {
       currency: curr,
       symbol: src.symbol || def.symbol,
@@ -294,6 +305,9 @@ function pricingToDraft(raw: any): AdPricingDraftMap {
       threshold: String(src.threshold ?? def.threshold),
       minCharge: String(src.minCharge ?? def.minCharge),
       budgetsCsv: budgets.join(', '),
+      tokenPrice: String(src.tokenPrice ?? def.tokenPrice),
+      tokensPer100Reach: String(src.tokensPer100Reach ?? def.tokensPer100Reach),
+      tokenPacksCsv: tokenPacks.join(', '),
       models,
     };
   }
@@ -319,6 +333,9 @@ function draftToPricingPayload(draft: AdPricingDraftMap) {
     const threshold = Number(c.threshold);
     const minCharge = Number(c.minCharge);
     const budgets = parsePositiveCsv(c.budgetsCsv);
+    const tokenPrice = Number(c.tokenPrice);
+    const tokensPer100Reach = Number(c.tokensPer100Reach);
+    const tokenPacks = parsePositiveCsv(c.tokenPacksCsv).map((n) => Math.max(10, Math.round(n)));
     if (!Number.isFinite(verifyAmount) || verifyAmount <= 0) {
       throw new Error(`${curr}: Card verification hold must be greater than 0.`);
     }
@@ -330,6 +347,15 @@ function draftToPricingPayload(draft: AdPricingDraftMap) {
     }
     if (budgets.length === 0) {
       throw new Error(`${curr}: Enter at least one valid budget preset.`);
+    }
+    if (!Number.isFinite(tokenPrice) || tokenPrice <= 0) {
+      throw new Error(`${curr}: Token unit price must be greater than 0.`);
+    }
+    if (!Number.isFinite(tokensPer100Reach) || tokensPer100Reach < 1) {
+      throw new Error(`${curr}: Tokens per 100 reach must be at least 1.`);
+    }
+    if (tokenPacks.length === 0) {
+      throw new Error(`${curr}: Enter at least one valid token pack preset.`);
     }
 
     const models: any = {};
@@ -356,6 +382,9 @@ function draftToPricingPayload(draft: AdPricingDraftMap) {
       threshold,
       minCharge,
       budgets,
+      tokenPrice,
+      tokensPer100Reach: Math.round(tokensPer100Reach),
+      tokenPacks,
       models,
     };
   }
@@ -718,7 +747,14 @@ export default function App() {
 
   const updateCurrencyPricingField = (
     curr: CurrencyKey,
-    field: 'verifyAmount' | 'threshold' | 'minCharge' | 'budgetsCsv',
+    field:
+      | 'verifyAmount'
+      | 'threshold'
+      | 'minCharge'
+      | 'budgetsCsv'
+      | 'tokenPrice'
+      | 'tokensPer100Reach'
+      | 'tokenPacksCsv',
     value: string
   ) => {
     setAdPricingDraft((prev) => ({
@@ -2469,6 +2505,52 @@ export default function App() {
                               placeholder={curr === 'NGN' ? '2500, 5000, 10000, 25000' : '10, 25, 50, 100'}
                               style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '8px 12px', color: 'white', width: '100%', fontSize: '0.88rem' }}
                             />
+                          </div>
+
+                          <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 10, padding: 12 }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#34d399', marginBottom: 8 }}>
+                              Boost Tokens &amp; Reach Pricing ({cfg.symbol})
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                  Cost per 1 Token ({cfg.symbol})
+                                </label>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0.001"
+                                  value={cfg.tokenPrice}
+                                  onChange={(e) => updateCurrencyPricingField(curr, 'tokenPrice', e.target.value)}
+                                  style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '7px 10px', color: 'white', width: '100%', fontSize: '0.85rem' }}
+                                />
+                              </div>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                  Tokens per 100 Reach
+                                </label>
+                                <input
+                                  type="number"
+                                  step="1"
+                                  min="1"
+                                  value={cfg.tokensPer100Reach}
+                                  onChange={(e) => updateCurrencyPricingField(curr, 'tokensPer100Reach', e.target.value)}
+                                  style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '7px 10px', color: 'white', width: '100%', fontSize: '0.85rem' }}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                Token Top-Up Packs (comma-separated)
+                              </label>
+                              <input
+                                type="text"
+                                value={cfg.tokenPacksCsv}
+                                onChange={(e) => updateCurrencyPricingField(curr, 'tokenPacksCsv', e.target.value)}
+                                placeholder="100, 250, 500, 1000"
+                                style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '7px 10px', color: 'white', width: '100%', fontSize: '0.85rem' }}
+                              />
+                            </div>
                           </div>
 
                           {(['click', 'view', 'impression'] as const).map((modelKey) => {
