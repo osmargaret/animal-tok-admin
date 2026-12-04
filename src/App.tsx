@@ -35,7 +35,8 @@ import {
   ExternalLink,
   Pause,
   Upload,
-  Edit3
+  Edit3,
+  DollarSign
 } from 'lucide-react';
 
 // Backend API URL — set VITE_API_URL in Vercel env vars to your Render backend URL
@@ -177,7 +178,188 @@ interface AdItem {
   impressions: number;
   views?: number;
   clicks: number;
+  billingModel?: 'click' | 'view' | 'impression';
+  currency?: 'NGN' | 'USD';
+  unitRate?: number;
+  spendAccrued?: number;
+  budgetCap?: number;
+  chargeThreshold?: number;
   createdAt: string;
+}
+
+type BillingModelKey = 'click' | 'view' | 'impression';
+type CurrencyKey = 'NGN' | 'USD';
+
+interface AdModelDraft {
+  label: string;
+  description: string;
+  ratesCsv: string;
+  defaultRate: string;
+}
+
+interface CurrencyPricingDraft {
+  currency: CurrencyKey;
+  symbol: string;
+  verifyAmount: string;
+  threshold: string;
+  minCharge: string;
+  budgetsCsv: string;
+  models: Record<BillingModelKey, AdModelDraft>;
+}
+
+type AdPricingDraftMap = Record<CurrencyKey, CurrencyPricingDraft>;
+
+const FALLBACK_AD_PRICING = {
+  NGN: {
+    currency: 'NGN' as const,
+    symbol: '₦',
+    verifyAmount: 100,
+    threshold: 2500,
+    minCharge: 100,
+    budgets: [2500, 5000, 10000, 25000],
+    models: {
+      click: {
+        label: 'Pay Per Click (CPC)',
+        description: 'Debited only when someone taps to view or buy',
+        rates: [25, 50, 100],
+        defaultRate: 50,
+      },
+      view: {
+        label: 'Pay Per Video View (CPV)',
+        description: 'Debited when users watch your promoted video',
+        rates: [5, 10, 20],
+        defaultRate: 10,
+      },
+      impression: {
+        label: 'Pay Per Impression',
+        description: 'Broad reach across Home Feed & Explore',
+        rates: [3, 6, 12],
+        defaultRate: 6,
+      },
+    },
+  },
+  USD: {
+    currency: 'USD' as const,
+    symbol: '$',
+    verifyAmount: 1,
+    threshold: 10,
+    minCharge: 1,
+    budgets: [10, 25, 50, 100],
+    models: {
+      click: {
+        label: 'Pay Per Click (CPC)',
+        description: 'Debited only when someone taps to view or buy',
+        rates: [0.05, 0.1, 0.25],
+        defaultRate: 0.1,
+      },
+      view: {
+        label: 'Pay Per Video View (CPV)',
+        description: 'Debited when users watch your promoted video',
+        rates: [0.01, 0.02, 0.05],
+        defaultRate: 0.02,
+      },
+      impression: {
+        label: 'Pay Per Impression',
+        description: 'Broad reach across Home Feed & Explore',
+        rates: [0.005, 0.01, 0.025],
+        defaultRate: 0.01,
+      },
+    },
+  },
+};
+
+function pricingToDraft(raw: any): AdPricingDraftMap {
+  const out: any = {};
+  for (const curr of ['NGN', 'USD'] as const) {
+    const src = raw?.[curr] || FALLBACK_AD_PRICING[curr];
+    const def = FALLBACK_AD_PRICING[curr];
+    const models: any = {};
+    for (const m of ['click', 'view', 'impression'] as const) {
+      const mSrc = src?.models?.[m] || def.models[m];
+      const rates =
+        Array.isArray(mSrc.rates) && mSrc.rates.length > 0 ? mSrc.rates : def.models[m].rates;
+      models[m] = {
+        label: mSrc.label || def.models[m].label,
+        description: mSrc.description || def.models[m].description,
+        ratesCsv: rates.join(', '),
+        defaultRate: String(mSrc.defaultRate ?? def.models[m].defaultRate),
+      };
+    }
+    const budgets =
+      Array.isArray(src.budgets) && src.budgets.length > 0 ? src.budgets : def.budgets;
+    out[curr] = {
+      currency: curr,
+      symbol: src.symbol || def.symbol,
+      verifyAmount: String(src.verifyAmount ?? def.verifyAmount),
+      threshold: String(src.threshold ?? def.threshold),
+      minCharge: String(src.minCharge ?? def.minCharge),
+      budgetsCsv: budgets.join(', '),
+      models,
+    };
+  }
+  return out;
+}
+
+function parsePositiveCsv(csv: string): number[] {
+  return Array.from(
+    new Set(
+      csv
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    )
+  ).sort((a, b) => a - b);
+}
+
+function draftToPricingPayload(draft: AdPricingDraftMap) {
+  const payload: any = {};
+  for (const curr of ['NGN', 'USD'] as const) {
+    const c = draft[curr];
+    const verifyAmount = Number(c.verifyAmount);
+    const threshold = Number(c.threshold);
+    const minCharge = Number(c.minCharge);
+    const budgets = parsePositiveCsv(c.budgetsCsv);
+    if (!Number.isFinite(verifyAmount) || verifyAmount <= 0) {
+      throw new Error(`${curr}: Card verification hold must be greater than 0.`);
+    }
+    if (!Number.isFinite(threshold) || threshold <= 0) {
+      throw new Error(`${curr}: Auto-charge threshold must be greater than 0.`);
+    }
+    if (!Number.isFinite(minCharge) || minCharge <= 0) {
+      throw new Error(`${curr}: Minimum charge must be greater than 0.`);
+    }
+    if (budgets.length === 0) {
+      throw new Error(`${curr}: Enter at least one valid budget preset.`);
+    }
+
+    const models: any = {};
+    for (const m of ['click', 'view', 'impression'] as const) {
+      const mDraft = c.models[m];
+      const rates = parsePositiveCsv(mDraft.ratesCsv);
+      const defaultRate = Number(mDraft.defaultRate);
+      if (rates.length === 0) {
+        throw new Error(`${curr} (${m.toUpperCase()}): Enter at least one valid rate tier.`);
+      }
+      if (!Number.isFinite(defaultRate) || defaultRate <= 0) {
+        throw new Error(`${curr} (${m.toUpperCase()}): Default rate must be greater than 0.`);
+      }
+      models[m] = {
+        label: mDraft.label.trim() || FALLBACK_AD_PRICING[curr].models[m].label,
+        description: mDraft.description.trim() || FALLBACK_AD_PRICING[curr].models[m].description,
+        rates,
+        defaultRate,
+      };
+    }
+
+    payload[curr] = {
+      verifyAmount,
+      threshold,
+      minCharge,
+      budgets,
+      models,
+    };
+  }
+  return payload;
 }
 
 interface SoundItem {
@@ -293,10 +475,15 @@ export default function App() {
   const [newServDesc, setNewServDesc] = useState('');
   const [newServImage, setNewServImage] = useState('https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?w=800&fit=crop');
   const [servFormMsg, setServFormMsg] = useState('');
-  const [adsSubTab, setAdsSubTab] = useState<'campaigns' | 'sounds'>('campaigns');
+  const [adsSubTab, setAdsSubTab] = useState<'campaigns' | 'sounds' | 'pricing'>('campaigns');
   const [adsFilter, setAdsFilter] = useState<'all' | 'video' | 'image' | 'audio'>('all');
   const [ads, setAds] = useState<AdItem[]>([]);
   const [sounds, setSounds] = useState<SoundItem[]>([]);
+  const [adPricingDraft, setAdPricingDraft] = useState<AdPricingDraftMap>(() =>
+    pricingToDraft(FALLBACK_AD_PRICING)
+  );
+  const [adPricingDefaults, setAdPricingDefaults] = useState<any>(FALLBACK_AD_PRICING);
+  const [savingAdPricing, setSavingAdPricing] = useState(false);
   const [selectedAdForPreview, setSelectedAdForPreview] = useState<AdItem | null>(null);
   const [showCreateAdModal, setShowCreateAdModal] = useState(false);
   const [showAddSoundModal, setShowAddSoundModal] = useState(false);
@@ -321,6 +508,10 @@ export default function App() {
   const [uploadingAdMedia, setUploadingAdMedia] = useState(false);
   const [uploadingAdLogo, setUploadingAdLogo] = useState(false);
   const [adFormMsg, setAdFormMsg] = useState('');
+  const [newAdBillingModel, setNewAdBillingModel] = useState<'' | 'click' | 'view' | 'impression'>('');
+  const [newAdCurrency, setNewAdCurrency] = useState<'' | 'NGN' | 'USD'>('');
+  const [newAdUnitRate, setNewAdUnitRate] = useState('');
+  const [newAdBudgetCap, setNewAdBudgetCap] = useState('');
 
   // Quick-Promote Catalog Modal State
   const [showPromoteCatalogModal, setShowPromoteCatalogModal] = useState(false);
@@ -472,6 +663,7 @@ export default function App() {
         if (data.auditLogs) setAuditLogs(data.auditLogs);
         if (data.ads) setAds(data.ads);
         if (data.sounds) setSounds(data.sounds);
+        if (data.adPricing) setAdPricingDraft(pricingToDraft(data.adPricing));
         if (data.teamMembers) setTeamMembers(data.teamMembers);
         setLastUpdated(new Date().toLocaleTimeString());
         setLoading(false);
@@ -511,6 +703,109 @@ export default function App() {
     return exists ? list.filter((p) => p !== placement) : [...list, placement];
   };
 
+  const refreshAdPricing = async () => {
+    try {
+      const res = await adminFetch(`${API_URL}/api/admin/ads/pricing`);
+      const data = await res.json();
+      if (res.ok && data?.pricing) {
+        setAdPricingDraft(pricingToDraft(data.pricing));
+        if (data.defaults) setAdPricingDefaults(data.defaults);
+      }
+    } catch (err) {
+      console.error('Failed to refresh ad pricing:', err);
+    }
+  };
+
+  const updateCurrencyPricingField = (
+    curr: CurrencyKey,
+    field: 'verifyAmount' | 'threshold' | 'minCharge' | 'budgetsCsv',
+    value: string
+  ) => {
+    setAdPricingDraft((prev) => ({
+      ...prev,
+      [curr]: { ...prev[curr], [field]: value },
+    }));
+  };
+
+  const updateModelPricingField = (
+    curr: CurrencyKey,
+    modelKey: BillingModelKey,
+    field: 'ratesCsv' | 'defaultRate',
+    value: string
+  ) => {
+    setAdPricingDraft((prev) => ({
+      ...prev,
+      [curr]: {
+        ...prev[curr],
+        models: {
+          ...prev[curr].models,
+          [modelKey]: { ...prev[curr].models[modelKey], [field]: value },
+        },
+      },
+    }));
+  };
+
+  const handleSaveAdPricing = async () => {
+    setPromoNotice(null);
+    let payload: any;
+    try {
+      payload = draftToPricingPayload(adPricingDraft);
+    } catch (err: any) {
+      setPromoNotice({ type: 'error', text: err?.message || 'Invalid pricing input.' });
+      return;
+    }
+
+    setSavingAdPricing(true);
+    try {
+      const res = await adminFetch(`${API_URL}/api/admin/ads/pricing`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPromoNotice({ type: 'error', text: data?.error || 'Failed to save ad pricing.' });
+        return;
+      }
+      if (data?.pricing) {
+        setAdPricingDraft(pricingToDraft(data.pricing));
+      }
+      setPromoNotice({
+        type: 'success',
+        text: 'Saved live NGN & USD ad pricing! Mobile Promote & Paystack auto-billing now use these rates.',
+      });
+      fetchDashboardData();
+    } catch (err: any) {
+      setPromoNotice({ type: 'error', text: err?.message || 'Network error while saving ad pricing.' });
+    } finally {
+      setSavingAdPricing(false);
+    }
+  };
+
+  const handleResetAdPricingDefaults = async () => {
+    setPromoNotice(null);
+    setSavingAdPricing(true);
+    try {
+      const res = await adminFetch(`${API_URL}/api/admin/ads/pricing`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(adPricingDefaults),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPromoNotice({ type: 'error', text: data?.error || 'Failed to reset ad pricing.' });
+        return;
+      }
+      setAdPricingDraft(pricingToDraft(data?.pricing || adPricingDefaults));
+      setPromoNotice({ type: 'success', text: 'Reset ad pricing to platform defaults (NGN & USD).' });
+      fetchDashboardData();
+    } catch (err: any) {
+      setPromoNotice({ type: 'error', text: err?.message || 'Network error while resetting ad pricing.' });
+    } finally {
+      setSavingAdPricing(false);
+    }
+  };
+
   const openCreateAdModal = (preset?: {
     targetType?: 'external' | 'product' | 'service' | 'event' | 'post';
     targetId?: string;
@@ -537,6 +832,10 @@ export default function App() {
     setNewAdPlacements(['feed', 'explore']);
     setNewAdTargetType(preset?.targetType || 'external');
     setNewAdTargetId(preset?.targetId || '');
+    setNewAdBillingModel('');
+    setNewAdCurrency('');
+    setNewAdUnitRate('');
+    setNewAdBudgetCap('');
     setAdFormMsg('');
     setShowCreateAdModal(true);
   };
@@ -559,6 +858,10 @@ export default function App() {
     const tType = ad.targetType === 'sound' ? 'external' : (ad.targetType || 'external');
     setNewAdTargetType(tType);
     setNewAdTargetId(ad.targetId || '');
+    setNewAdBillingModel(ad.billingModel || '');
+    setNewAdCurrency(ad.currency || '');
+    setNewAdUnitRate(ad.unitRate ? String(ad.unitRate) : '');
+    setNewAdBudgetCap(ad.budgetCap ? String(ad.budgetCap) : '');
     setAdFormMsg('');
     setShowCreateAdModal(true);
   };
@@ -714,6 +1017,10 @@ export default function App() {
           targetType: newAdTargetType,
           targetId: newAdTargetType === 'external' ? undefined : newAdTargetId,
           placements: newAdPlacements,
+          ...(editingAdId && newAdBillingModel ? { billingModel: newAdBillingModel } : {}),
+          ...(editingAdId && newAdCurrency ? { currency: newAdCurrency } : {}),
+          ...(editingAdId && Number(newAdUnitRate) > 0 ? { unitRate: Number(newAdUnitRate) } : {}),
+          ...(editingAdId && Number(newAdBudgetCap) > 0 ? { budgetCap: Number(newAdBudgetCap) } : {}),
         })
       });
       const data = await res.json();
@@ -1690,6 +1997,27 @@ export default function App() {
                 >
                   <Music size={16} /> Artist Songs &amp; Sounds Catalog ({sounds.length})
                 </button>
+                <button
+                  onClick={() => {
+                    setAdsSubTab('pricing');
+                    refreshAdPricing();
+                  }}
+                  style={{
+                    background: adsSubTab === 'pricing' ? 'rgba(52, 211, 153, 0.15)' : 'transparent',
+                    border: adsSubTab === 'pricing' ? '1px solid #34d399' : '1px solid transparent',
+                    color: adsSubTab === 'pricing' ? '#34d399' : 'var(--text-secondary)',
+                    padding: '8px 18px',
+                    borderRadius: 'var(--radius-md)',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    fontSize: '0.9rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8
+                  }}
+                >
+                  <DollarSign size={16} /> Ad Pricing &amp; Cost
+                </button>
               </div>
 
               {/* SUBTAB 1: CAMPAIGNS */}
@@ -1840,6 +2168,14 @@ export default function App() {
                                   <div style={{ color: '#2dd4bf' }}>▶️ <strong>{Number(ad.views).toLocaleString()}</strong> views</div>
                                 )}
                                 <div style={{ color: '#fbbf24' }}>👆 <strong>{(Number(ad.clicks) || 0).toLocaleString()}</strong> clicks</div>
+                                {Number(ad.unitRate || 0) > 0 && (
+                                  <div style={{ color: 'var(--text-muted)', marginTop: 2, fontSize: '0.74rem' }}>
+                                    {ad.currency === 'USD' ? '$' : '₦'}{ad.unitRate}/{ad.billingModel || 'click'}
+                                    {Number(ad.budgetCap || 0) > 0
+                                      ? ` • Cap ${ad.currency === 'USD' ? '$' : '₦'}${Number(ad.budgetCap).toLocaleString()}`
+                                      : ''}
+                                  </div>
+                                )}
                               </div>
                             </td>
                             <td>
@@ -1993,6 +2329,198 @@ export default function App() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUBTAB 3: AD PRICING & COST */}
+              {adsSubTab === 'pricing' && (
+                <div className="glass-panel" style={{ padding: '1.5rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <DollarSign size={18} color="#34d399" /> Global Self-Serve Ad Pricing &amp; Billing Controls
+                      </h3>
+                      <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                        Set live NGN (₦) and USD ($) rates per click, video view, and impression, plus Paystack card holds, auto-charge thresholds, and budget presets.
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={handleResetAdPricingDefaults}
+                        disabled={savingAdPricing}
+                        style={{
+                          background: 'rgba(255,255,255,0.06)',
+                          border: '1px solid var(--border-color)',
+                          color: 'var(--text-secondary)',
+                          padding: '9px 14px',
+                          borderRadius: 8,
+                          cursor: 'pointer',
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <RefreshCw size={14} /> Reset to Defaults
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveAdPricing}
+                        disabled={savingAdPricing}
+                        style={{
+                          background: 'linear-gradient(135deg, #10b981, #06b6d4)',
+                          border: 'none',
+                          color: '#042f2e',
+                          padding: '9px 18px',
+                          borderRadius: 8,
+                          cursor: savingAdPricing ? 'wait' : 'pointer',
+                          fontSize: '0.86rem',
+                          fontWeight: 800,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          opacity: savingAdPricing ? 0.65 : 1,
+                        }}
+                      >
+                        <CheckCircle2 size={15} /> {savingAdPricing ? 'Saving...' : 'Save Live Ad Pricing'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 18 }}>
+                    {(['NGN', 'USD'] as const).map((curr) => {
+                      const cfg = adPricingDraft[curr];
+                      const accent = curr === 'NGN' ? '#34d399' : '#38bdf8';
+                      return (
+                        <div
+                          key={curr}
+                          style={{
+                            background: 'rgba(15, 23, 42, 0.55)',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: 12,
+                            padding: '1.25rem',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 14,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div style={{ fontWeight: 800, fontSize: '1.05rem', color: accent }}>
+                              {curr === 'NGN' ? '🇳🇬 Nigeria (NGN ₦)' : '🌍 International (USD $)'}
+                            </div>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.05)', padding: '3px 9px', borderRadius: 999 }}>
+                              Symbol: {cfg.symbol}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                Card Hold ({cfg.symbol})
+                              </label>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0.01"
+                                value={cfg.verifyAmount}
+                                onChange={(e) => updateCurrencyPricingField(curr, 'verifyAmount', e.target.value)}
+                                style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '8px 10px', color: 'white', width: '100%', fontSize: '0.88rem' }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                Auto-Charge ({cfg.symbol})
+                              </label>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0.01"
+                                value={cfg.threshold}
+                                onChange={(e) => updateCurrencyPricingField(curr, 'threshold', e.target.value)}
+                                style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '8px 10px', color: 'white', width: '100%', fontSize: '0.88rem' }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                Min Charge ({cfg.symbol})
+                              </label>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0.01"
+                                value={cfg.minCharge}
+                                onChange={(e) => updateCurrencyPricingField(curr, 'minCharge', e.target.value)}
+                                style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '8px 10px', color: 'white', width: '100%', fontSize: '0.88rem' }}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                              Budget Cap Presets (comma-separated, {cfg.symbol})
+                            </label>
+                            <input
+                              type="text"
+                              value={cfg.budgetsCsv}
+                              onChange={(e) => updateCurrencyPricingField(curr, 'budgetsCsv', e.target.value)}
+                              placeholder={curr === 'NGN' ? '2500, 5000, 10000, 25000' : '10, 25, 50, 100'}
+                              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '8px 12px', color: 'white', width: '100%', fontSize: '0.88rem' }}
+                            />
+                          </div>
+
+                          {(['click', 'view', 'impression'] as const).map((modelKey) => {
+                            const m = cfg.models[modelKey];
+                            return (
+                              <div
+                                key={modelKey}
+                                style={{
+                                  background: 'rgba(255,255,255,0.03)',
+                                  border: '1px solid rgba(255,255,255,0.08)',
+                                  borderRadius: 10,
+                                  padding: 12,
+                                }}
+                              >
+                                <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'white', marginBottom: 2 }}>
+                                  {m.label}
+                                </div>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginBottom: 10 }}>
+                                  {m.description}
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
+                                  <div>
+                                    <label style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                      Rate Tiers ({cfg.symbol}, comma-separated)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={m.ratesCsv}
+                                      onChange={(e) => updateModelPricingField(curr, modelKey, 'ratesCsv', e.target.value)}
+                                      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '7px 10px', color: 'white', width: '100%', fontSize: '0.85rem' }}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                                      Default Rate ({cfg.symbol})
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      min="0.0001"
+                                      value={m.defaultRate}
+                                      onChange={(e) => updateModelPricingField(curr, modelKey, 'defaultRate', e.target.value)}
+                                      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '7px 10px', color: 'white', width: '100%', fontSize: '0.85rem' }}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -3399,6 +3927,65 @@ export default function App() {
                     style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-color)', borderRadius: 8, padding: '10px 14px', color: 'white', width: '100%', fontSize: '0.9rem' }}
                   />
                 </div>
+
+                {editingAdId && (
+                  <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 10, padding: 12 }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#34d399', marginBottom: 8 }}>
+                      Campaign Cost Override (Optional)
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 8 }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: 3 }}>Model</label>
+                        <select
+                          value={newAdBillingModel}
+                          onChange={(e) => setNewAdBillingModel(e.target.value as '' | 'click' | 'view' | 'impression')}
+                          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 6, padding: '7px 8px', color: 'white', width: '100%', fontSize: '0.8rem' }}
+                        >
+                          <option value="">House / Free</option>
+                          <option value="click">CPC (Click)</option>
+                          <option value="view">CPV (View)</option>
+                          <option value="impression">CPM (Impr)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: 3 }}>Currency</label>
+                        <select
+                          value={newAdCurrency}
+                          onChange={(e) => setNewAdCurrency(e.target.value as '' | 'NGN' | 'USD')}
+                          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 6, padding: '7px 8px', color: 'white', width: '100%', fontSize: '0.8rem' }}
+                        >
+                          <option value="">Auto</option>
+                          <option value="NGN">NGN (₦)</option>
+                          <option value="USD">USD ($)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: 3 }}>Unit Rate</label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="e.g. 50"
+                          value={newAdUnitRate}
+                          onChange={(e) => setNewAdUnitRate(e.target.value)}
+                          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 6, padding: '7px 8px', color: 'white', width: '100%', fontSize: '0.8rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: 3 }}>Budget Cap</label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="e.g. 5000"
+                          value={newAdBudgetCap}
+                          onChange={(e) => setNewAdBudgetCap(e.target.value)}
+                          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 6, padding: '7px 8px', color: 'white', width: '100%', fontSize: '0.8rem' }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="submit"
