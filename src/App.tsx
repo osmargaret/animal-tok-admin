@@ -580,7 +580,7 @@ export default function App() {
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [postToDelete, setPostToDelete] = useState<string | null>(null);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   // Settings Form States
   const [adminEmail, setAdminEmail] = useState('admin@animandler.com');
@@ -706,6 +706,11 @@ export default function App() {
         if (data.sounds) setSounds(data.sounds);
         if (data.adPricing) setAdPricingDraft(pricingToDraft(data.adPricing));
         if (data.teamMembers) setTeamMembers(data.teamMembers);
+        const liveUnread =
+          (Array.isArray(data.reports) ? data.reports.filter((r: ReportItem) => r.status === 'pending').length : 0) +
+          (Array.isArray(data.products) ? data.products.filter((p: ProductItem) => p.approvalStatus === 'pending').length : 0) +
+          (Array.isArray(data.services) ? data.services.filter((s: ServiceItem) => s.approvalStatus === 'pending').length : 0);
+        setUnreadCount(liveUnread);
         setLastUpdated(new Date().toLocaleTimeString());
         setLoading(false);
       })
@@ -1716,20 +1721,35 @@ export default function App() {
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 260, overflowY: 'auto' }}>
-                    <div style={{ padding: '8px 10px', background: 'rgba(248, 113, 113, 0.1)', borderLeft: '3px solid #f87171', borderRadius: 4 }}>
-                      <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 600, color: '#f87171' }}>Flagged Video Report</p>
-                      <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>@arivera reported video post_1 for dangerous stunts.</p>
-                    </div>
-
-                    <div style={{ padding: '8px 10px', background: 'rgba(251, 191, 36, 0.1)', borderLeft: '3px solid #fbbf24', borderRadius: 4 }}>
-                      <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 600, color: '#fbbf24' }}>Marketplace Review</p>
-                      <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>New product "Organic Salmon Oil" awaiting admin approval.</p>
-                    </div>
-
-                    <div style={{ padding: '8px 10px', background: 'rgba(56, 189, 248, 0.1)', borderLeft: '3px solid #38bdf8', borderRadius: 4 }}>
-                      <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 600, color: '#38bdf8' }}>New Pet Handler Joined</p>
-                      <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Clemence registered animal profile @bella.lab</p>
-                    </div>
+                    {pendingReports.length === 0 &&
+                      products.filter((item) => item.approvalStatus === 'pending').length === 0 &&
+                      services.filter((item) => item.approvalStatus === 'pending').length === 0 && (
+                        <div style={{ padding: '10px 12px', border: '1px solid var(--border-color)', borderRadius: 8, color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
+                          No pending moderation or marketplace items.
+                        </div>
+                      )}
+                    {pendingReports.slice(0, 5).map((report) => (
+                      <button
+                        key={report.id}
+                        onClick={() => setActiveTab('reports')}
+                        style={{ textAlign: 'left', width: '100%', padding: '8px 10px', background: 'rgba(248,113,113,.1)', border: 'none', borderLeft: '3px solid #f87171', borderRadius: 4, cursor: 'pointer' }}
+                      >
+                        <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: '#f87171' }}>{report.targetType} report</p>
+                        <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{report.targetTitle}: {report.reason}</p>
+                      </button>
+                    ))}
+                    {products.filter((item) => item.approvalStatus === 'pending').slice(0, 3).map((product) => (
+                      <button key={product.id} onClick={() => setActiveTab('approvals')} style={{ textAlign: 'left', width: '100%', padding: '8px 10px', background: 'rgba(251,191,36,.1)', border: 'none', borderLeft: '3px solid #fbbf24', borderRadius: 4, cursor: 'pointer' }}>
+                        <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: '#fbbf24' }}>Product approval</p>
+                        <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{product.title}</p>
+                      </button>
+                    ))}
+                    {services.filter((item) => item.approvalStatus === 'pending').slice(0, 3).map((service) => (
+                      <button key={service.id} onClick={() => setActiveTab('approvals')} style={{ textAlign: 'left', width: '100%', padding: '8px 10px', background: 'rgba(56,189,248,.1)', border: 'none', borderLeft: '3px solid #38bdf8', borderRadius: 4, cursor: 'pointer' }}>
+                        <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: '#38bdf8' }}>Service approval</p>
+                        <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{service.title}</p>
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
@@ -1879,7 +1899,7 @@ export default function App() {
                             {animal.name} <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>({animal.username})</span>
                           </td>
                           <td style={{ color: 'var(--text-secondary)' }}>{animal.breed || 'Pet'}</td>
-                          <td>{animal.handlerName || 'Sarah'}</td>
+                          <td>{animal.handlerName || 'Not assigned'}</td>
                           <td>{((animal.followersCount || animal.followers || 0)).toLocaleString()}</td>
                           <td>
                             {animal.isVerified ? (
