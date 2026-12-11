@@ -591,8 +591,12 @@ export default function App() {
   const [profileMsg, setProfileMsg] = useState('');
 
   // System Configuration Toggles
-  const [autoApproveVerified, setAutoApproveVerified] = useState(true);
-  const [enable2FA, setEnable2FA] = useState(true);
+  const [autoApproveVerified, setAutoApproveVerified] = useState(() =>
+    localStorage.getItem('animaltok_auto_approve') !== 'false'
+  );
+  const [enable2FA, setEnable2FA] = useState(() =>
+    localStorage.getItem('animaltok_enable_2fa') !== 'false'
+  );
   const [_securityAlerts, _setSecurityAlerts] = useState(true);
   const [socketActive, setSocketActive] = useState(true);
 
@@ -611,6 +615,14 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem('animaltok_auto_approve', String(autoApproveVerified));
+  }, [autoApproveVerified]);
+
+  useEffect(() => {
+    localStorage.setItem('animaltok_enable_2fa', String(enable2FA));
+  }, [enable2FA]);
 
   const handleAdminSignOut = () => {
     localStorage.removeItem('animaltok_admin_token');
@@ -1432,8 +1444,9 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: inviteEmail, name: inviteName, role: inviteRole })
     })
-      .then(res => res.json())
-      .then(data => {
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Failed to send invitation');
         if (data.teamMembers) setTeamMembers(data.teamMembers);
         setInviteMsg(`Invitation sent successfully to ${inviteEmail}!`);
         setInviteEmail('');
@@ -1441,7 +1454,10 @@ export default function App() {
         setTimeout(() => setInviteMsg(''), 4000);
         fetchDashboardData();
       })
-      .catch(err => console.error("Failed to invite team member:", err));
+      .catch(err => {
+        console.error("Failed to invite team member:", err);
+        setInviteMsg(err?.message || "Failed to send invitation");
+      });
   };
 
   const handleUpdateProfile = (e: React.FormEvent) => {
@@ -1572,7 +1588,7 @@ export default function App() {
     <div className="app-layout">
       {/* Sidebar Navigation */}
       <aside className="sidebar">
-        <div className="mb-8 flex items-center gap-3" style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
+        <div className="sidebar-brand" style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
           <div style={{ width: 42, height: 42, borderRadius: 12, background: 'linear-gradient(135deg, #38bdf8, #818cf8)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 12px rgba(56, 189, 248, 0.4)' }}>
             <PawPrint color="white" size={24} />
           </div>
@@ -1582,7 +1598,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav style={{ flex: 1 }}>
+        <nav className="sidebar-nav" aria-label="Admin sections">
           <div className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => setActiveTab('dashboard')}>
             <LayoutDashboard size={18} />
             <span>Overview</span>
@@ -1625,7 +1641,7 @@ export default function App() {
           </div>
         </nav>
 
-        <div style={{ padding: 12, background: 'rgba(255, 255, 255, 0.03)', borderRadius: 12, border: '1px solid var(--border-color)' }}>
+        <div className="sidebar-footer" style={{ padding: 12, background: 'rgba(255, 255, 255, 0.03)', borderRadius: 12, border: '1px solid var(--border-color)' }}>
           <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>Backend Connection</p>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: socketActive ? '#34d399' : '#f87171', display: 'inline-block' }} />
@@ -1647,7 +1663,7 @@ export default function App() {
       <main className="main-content" style={{ position: 'relative' }}>
         {/* Top App Bar */}
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', background: 'var(--bg-elevated)', padding: '8px 16px', borderRadius: 'var(--radius-full)', border: '1px solid var(--border-color)', width: 340 }}>
+          <div className="topbar-search">
             <Search size={18} color="var(--text-muted)" style={{ marginRight: 8 }} />
             <input 
               type="text" 
@@ -1661,7 +1677,7 @@ export default function App() {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div className="topbar-actions">
             {/* Real-time Refresh Button */}
             <button 
               onClick={fetchDashboardData}
@@ -1669,7 +1685,7 @@ export default function App() {
               style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(56, 189, 248, 0.1)', border: '1px solid var(--border-color)', color: 'var(--brand-primary)', padding: '6px 14px', borderRadius: 'var(--radius-full)', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
-              <span>Refresh ({lastUpdated})</span>
+              <span className="refresh-label">Refresh ({lastUpdated})</span>
             </button>
 
             {/* Interactive Bell Icon & Notification Panel */}
@@ -1739,7 +1755,7 @@ export default function App() {
             >
               <div style={{ textAlign: 'right' }}>
                 <p style={{ margin: 0, fontSize: '0.875rem', fontWeight: 600 }}>{adminName}</p>
-                <p style={{ margin: 0, fontSize: '0.75rem', color: '#34d399' }}>● Online</p>
+                <p className="admin-status" style={{ margin: 0, fontSize: '0.75rem', color: '#34d399' }}>● Online</p>
               </div>
               <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'linear-gradient(135deg, #38bdf8, #818cf8)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, boxShadow: '0 0 10px rgba(56, 189, 248, 0.4)' }}>
                 A
@@ -3363,11 +3379,11 @@ export default function App() {
           )}
 
           {activeTab === 'settings' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1.5rem' }}>
+            <div className="settings-grid">
               
               {/* Card 1: Admin Profile & Credentials */}
-              <div className="glass-panel" style={{ padding: '1.5rem' }}>
-                <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="glass-panel settings-card">
+                <div className="settings-card-header">
                   <ShieldCheck color="#38bdf8" size={24} />
                   <div>
                     <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700 }}>Admin Profile & Credentials</h3>
@@ -3452,8 +3468,8 @@ export default function App() {
               </div>
 
               {/* Card 2: Invite Admins & Moderators */}
-              <div className="glass-panel" style={{ padding: '1.5rem' }}>
-                <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="glass-panel settings-card">
+                <div className="settings-card-header">
                   <UserPlus color="#818cf8" size={24} />
                   <div>
                     <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700 }}>Invite Admins & Moderators</h3>
@@ -3480,7 +3496,7 @@ export default function App() {
                     />
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="invite-grid">
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 4 }}>Full Name (Optional)</label>
                       <input 
@@ -3515,10 +3531,10 @@ export default function App() {
 
                 {/* Team Members List */}
                 <h4 style={{ margin: '0 0 10px 0', fontSize: '0.95rem', color: 'var(--text-secondary)' }}>Active Team Members ({teamMembers.length})</h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="team-list">
                   {teamMembers.map(member => (
-                    <div key={member.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 8, border: '1px solid var(--border-color)' }}>
-                      <div>
+                    <div className="team-member" key={member.id}>
+                      <div className="team-member-info">
                         <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600 }}>{member.name}</p>
                         <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>{member.email}</p>
                       </div>
@@ -3533,12 +3549,12 @@ export default function App() {
               </div>
 
               {/* Card 3: System & Security Rules */}
-              <div className="glass-panel" style={{ padding: '1.5rem', gridColumn: '1 / -1' }}>
+              <div className="glass-panel settings-card settings-card-wide">
                 <h3 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: 12 }}>Platform & Security Configuration</h3>
                 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
-                    <div>
+                <div className="security-grid">
+                  <div className="security-setting">
+                    <div className="security-setting-copy">
                       <h4 style={{ margin: 0, fontSize: '0.9rem' }}>Auto-Approve Verified Animals</h4>
                       <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>Automatically grant verified status to registered business profiles</p>
                     </div>
@@ -3546,12 +3562,12 @@ export default function App() {
                       type="checkbox" 
                       checked={autoApproveVerified} 
                       onChange={(e) => setAutoApproveVerified(e.target.checked)}
-                      style={{ width: 18, height: 18, cursor: 'pointer' }} 
+                      className="settings-toggle"
                     />
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
-                    <div>
+                  <div className="security-setting">
+                    <div className="security-setting-copy">
                       <h4 style={{ margin: 0, fontSize: '0.9rem' }}>Two-Factor Authentication (2FA)</h4>
                       <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>Require 2FA code on admin login</p>
                     </div>
@@ -3559,12 +3575,12 @@ export default function App() {
                       type="checkbox" 
                       checked={enable2FA} 
                       onChange={(e) => setEnable2FA(e.target.checked)}
-                      style={{ width: 18, height: 18, cursor: 'pointer' }} 
+                      className="settings-toggle"
                     />
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
-                    <div>
+                  <div className="security-setting">
+                    <div className="security-setting-copy">
                       <h4 style={{ margin: 0, fontSize: '0.9rem' }}>Realtime Socket Engine</h4>
                       <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>Broadcast live post likes, comments, & follower changes</p>
                     </div>
