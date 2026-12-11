@@ -2250,30 +2250,13 @@ export default function App() {
                               </button>
                             </td>
                             <td>
-                              <div className="ad-campaign-actions">
-                                <button
-                                  onClick={() => openEditAdModal(ad)}
-                                  title="Edit Ad Campaign"
-                                  style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10b981', color: '#34d399', padding: '6px 10px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}
-                                >
-                                  <Edit3 size={13} /> Edit
-                                </button>
-                                <button
-                                  onClick={() => setSelectedAdForPreview(ad)}
-                                  title="Preview Vertical Mobile Card"
-                                  style={{ background: 'rgba(56, 189, 248, 0.15)', border: '1px solid #38bdf8', color: '#38bdf8', padding: '6px 10px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}
-                                >
-                                  📱 Preview
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteAd(ad.id)}
-                                  title="Delete Ad"
-                                  className="ad-delete-action"
-                                  style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '6px 10px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem' }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
+                              <button
+                                className="ad-view-action"
+                                onClick={() => setSelectedAdForPreview(ad)}
+                                title="View complete ad details"
+                              >
+                                <Eye size={14} /> View
+                              </button>
                             </td>
                           </tr>
                           );
@@ -4573,102 +4556,149 @@ export default function App() {
         </div>
       )}
 
-      {/* 6. Vertical Mobile Ad Preview Modal */}
+      {/* 6. Ad Detail View Modal */}
       {selectedAdForPreview && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div style={{ position: 'relative' }}>
-            <button 
+        <div className="ad-detail-backdrop" onMouseDown={(e) => {
+          if (e.target === e.currentTarget) setSelectedAdForPreview(null);
+        }}>
+          <div className="ad-detail-modal">
+            <button
+              className="ad-detail-close"
               onClick={() => setSelectedAdForPreview(null)}
-              style={{ position: 'absolute', top: -14, right: -14, background: '#f43f5e', border: 'none', color: 'white', width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 40, boxShadow: '0 4px 10px rgba(0,0,0,0.5)' }}
+              title="Close ad details"
             >
               <X size={18} />
             </button>
 
-            {/* Smartphone shell */}
-            <div style={{
-              width: 320,
-              height: 640,
-              borderRadius: 44,
-              border: '12px solid #1a2230',
-              boxShadow: '0 25px 60px rgba(0,0,0,0.8), 0 0 40px rgba(6,182,212,0.3)',
-              overflow: 'hidden',
-              background: '#0b0f19',
-              position: 'relative',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              fontFamily: 'Inter, sans-serif'
-            }}>
-              {/* Dynamic Island */}
-              <div style={{ position: 'absolute', top: 10, left: '50%', transform: 'translateX(-50%)', width: 85, height: 20, background: '#000', borderRadius: 14, zIndex: 30 }} />
-
-              {/* Media Content */}
-              <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
-                {selectedAdForPreview.adType === 'video' ? (
-                  <video src={selectedAdForPreview.mediaUrl} autoPlay loop muted controls style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : selectedAdForPreview.adType === 'image' ? (
-                  <img src={selectedAdForPreview.mediaUrl} alt="Ad background" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : (
-                  <div style={{ width: '100%', height: '100%', background: 'linear-gradient(180deg, #0f172a 0%, #1e1b4b 50%, #0b0f19 100%)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                    <div style={{ width: 120, height: 120, borderRadius: '50%', background: '#0f172a', border: '4px solid #334155', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <span style={{ fontSize: 48 }}>🐾</span>
+            <div className="ad-detail-layout">
+              <div className="ad-detail-preview">
+                <div className="ad-detail-preview-media">
+                  {selectedAdForPreview.adType === 'video' ? (
+                    <video src={selectedAdForPreview.mediaUrl} autoPlay loop muted controls />
+                  ) : selectedAdForPreview.adType === 'image' ? (
+                    <img src={selectedAdForPreview.mediaUrl} alt={selectedAdForPreview.title} />
+                  ) : (
+                    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(180deg, #172554, #111827)' }}>
+                      <Music size={52} color="#38bdf8" />
+                      <span style={{ marginTop: 14, color: '#38bdf8', fontWeight: 800 }}>Audio Ad</span>
+                      <audio src={selectedAdForPreview.mediaUrl} controls autoPlay style={{ width: '80%', marginTop: 16 }} />
                     </div>
-                    <span style={{ marginTop: 16, color: '#38bdf8', fontSize: '0.95rem', fontWeight: 700 }}>🎵 Audio Ad Playing</span>
-                    <audio src={selectedAdForPreview.mediaUrl} autoPlay controls style={{ width: '80%', marginTop: 16 }} />
+                  )}
+                  <div className="ad-detail-preview-overlay">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                      {renderAvatar(selectedAdForPreview.advertiserAvatar, selectedAdForPreview.advertiserName, 34)}
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {selectedAdForPreview.advertiserName}
+                        </div>
+                        <div style={{ color: '#38bdf8', fontSize: '0.68rem' }}>{selectedAdForPreview.category}</div>
+                      </div>
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: '0.88rem', lineHeight: 1.25 }}>{selectedAdForPreview.title}</div>
                   </div>
-                )}
-                {/* Gradient overlay */}
-                <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, transparent 30%, rgba(11,15,25,0.92) 75%, #0b0f19 100%)', pointerEvents: 'none' }} />
+                </div>
               </div>
 
-              {/* Header on Phone */}
-              <div style={{ position: 'relative', zIndex: 20, padding: '38px 18px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', pointerEvents: 'none' }}>
-                <span style={{ background: '#f59e0b', color: '#000', fontWeight: 900, fontSize: '0.72rem', padding: '3px 8px', borderRadius: 4, letterSpacing: '0.5px' }}>
-                  AD • {selectedAdForPreview.sponsorBadge || 'SPONSORED'}
-                </span>
-                <span style={{ color: 'white', fontSize: '0.82rem', fontWeight: 800 }}>Animandler</span>
-              </div>
+              <div className="ad-detail-content">
+                <div className="ad-detail-heading">
+                  <span className="status-badge" style={{
+                    background: selectedAdForPreview.status === 'active' ? 'rgba(52,211,153,.15)' : 'rgba(245,158,11,.15)',
+                    color: selectedAdForPreview.status === 'active' ? '#34d399' : '#fbbf24'
+                  }}>
+                    {selectedAdForPreview.status === 'active' ? '● Active' : '⏸ Paused'}
+                  </span>
+                  <h3>{selectedAdForPreview.title}</h3>
+                  <p>{selectedAdForPreview.caption || 'No campaign caption provided.'}</p>
+                </div>
 
-              {/* Bottom Card Content & Call to Action */}
-              <div style={{ position: 'relative', zIndex: 20, padding: '0 18px 24px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                  <img src={selectedAdForPreview.advertiserAvatar} alt="Logo" style={{ width: 38, height: 38, borderRadius: '50%', border: '2px solid #06b6d4', objectFit: 'cover' }} />
-                  <div>
-                    <div style={{ color: 'white', fontWeight: 800, fontSize: '0.95rem', lineHeight: 1.1 }}>{selectedAdForPreview.advertiserName}</div>
-                    <div style={{ color: '#06b6d4', fontSize: '0.72rem', fontWeight: 600 }}>{selectedAdForPreview.category}</div>
+                <div className="ad-detail-grid">
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">Advertiser</span>
+                    <div className="ad-detail-field-value">{selectedAdForPreview.advertiserName}</div>
+                  </div>
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">Format</span>
+                    <div className="ad-detail-field-value" style={{ textTransform: 'capitalize' }}>
+                      {selectedAdForPreview.adType} advertisement
+                    </div>
+                  </div>
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">Placements</span>
+                    <div className="ad-detail-placements">
+                      {(selectedAdForPreview.placements?.length ? selectedAdForPreview.placements : ['feed', 'explore']).map((placement) => (
+                        <span key={placement} className="status-badge" style={{
+                          background: 'rgba(56,189,248,.12)',
+                          color: '#38bdf8',
+                          textTransform: 'capitalize'
+                        }}>
+                          {placement === 'feed' ? 'Home Feed' : 'Explore'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">Target</span>
+                    <div className="ad-detail-field-value">
+                      {(selectedAdForPreview.targetType || 'external').replace(/^./, (value) => value.toUpperCase())}
+                      {selectedAdForPreview.targetId ? ` • ${selectedAdForPreview.targetId}` : ''}
+                    </div>
+                  </div>
+                  <div className="ad-detail-field ad-detail-field-wide">
+                    <span className="ad-detail-field-label">Sponsor Badge</span>
+                    <div className="ad-detail-field-value">{selectedAdForPreview.sponsorBadge || 'Sponsored'}</div>
+                  </div>
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">Call to action</span>
+                    <div className="ad-detail-field-value">{selectedAdForPreview.ctaText || 'Learn More'}</div>
+                  </div>
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">CTA URL</span>
+                    <div className="ad-detail-field-value">{selectedAdForPreview.ctaUrl || 'Not provided'}</div>
+                  </div>
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">Performance</span>
+                    <div className="ad-detail-field-value">
+                      {(Number(selectedAdForPreview.impressions) || 0).toLocaleString()} impressions<br />
+                      {(Number(selectedAdForPreview.views) || 0).toLocaleString()} views • {(Number(selectedAdForPreview.clicks) || 0).toLocaleString()} clicks
+                    </div>
+                  </div>
+                  <div className="ad-detail-field">
+                    <span className="ad-detail-field-label">Billing</span>
+                    <div className="ad-detail-field-value">
+                      {selectedAdForPreview.unitRate
+                        ? `${selectedAdForPreview.currency === 'USD' ? '$' : '₦'}${selectedAdForPreview.unitRate} / ${selectedAdForPreview.billingModel || 'click'}`
+                        : 'Billing model not set'}
+                      {Number(selectedAdForPreview.budgetCap || 0) > 0
+                        ? ` • Cap ${selectedAdForPreview.currency === 'USD' ? '$' : '₦'}${Number(selectedAdForPreview.budgetCap).toLocaleString()}`
+                        : ''}
+                    </div>
                   </div>
                 </div>
 
-                <h3 style={{ color: 'white', margin: '0 0 6px 0', fontSize: '1rem', fontWeight: 800, lineHeight: 1.25 }}>
-                  {selectedAdForPreview.title}
-                </h3>
-                <p style={{ color: 'rgba(255,255,255,0.8)', margin: '0 0 16px 0', fontSize: '0.78rem', lineHeight: 1.4 }}>
-                  {selectedAdForPreview.caption}
-                </p>
-
-                {/* Pulsing CTA Button */}
-                <a
-                  href={selectedAdForPreview.ctaUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{
-                    background: 'linear-gradient(135deg, #06b6d4, #0d9488)',
-                    color: 'white',
-                    textAlign: 'center',
-                    padding: '12px 18px',
-                    borderRadius: 12,
-                    fontWeight: 800,
-                    fontSize: '0.9rem',
-                    boxShadow: '0 4px 18px rgba(6, 182, 212, 0.6)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    textDecoration: 'none'
-                  }}
-                >
-                  {selectedAdForPreview.ctaText || 'Learn More'} ➔
-                </a>
+                <div className="ad-detail-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ad = selectedAdForPreview;
+                      setSelectedAdForPreview(null);
+                      openEditAdModal(ad);
+                    }}
+                    style={{ border: '1px solid #10b981', background: 'rgba(16,185,129,.15)', color: '#34d399' }}
+                  >
+                    <Edit3 size={15} /> Edit Campaign
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ad = selectedAdForPreview;
+                      setSelectedAdForPreview(null);
+                      handleDeleteAd(ad.id);
+                    }}
+                    style={{ border: '1px solid rgba(239,68,68,.35)', background: 'rgba(239,68,68,.12)', color: '#f87171' }}
+                  >
+                    <Trash2 size={15} /> Delete Campaign
+                  </button>
+                </div>
               </div>
             </div>
           </div>
