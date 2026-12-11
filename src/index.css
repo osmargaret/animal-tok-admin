@@ -148,7 +148,10 @@ body {
 .nav-item span {
   min-width: 0;
   flex: 1;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 .nav-item:hover {
@@ -516,4 +519,84 @@ body {
 .status-active {
   background: rgba(16, 185, 129, 0.15);
   color: #34d399;
+}
+
+.ad-campaign-table {
+  min-width: 1180px;
+  table-layout: fixed;
+}
+
+.ad-campaign-table th,
+.ad-campaign-table td {
+  padding: 12px 10px;
+  vertical-align: middle;
+}
+
+.ad-campaign-table th:nth-child(1),
+.ad-campaign-table td:nth-child(1) { width: 170px; }
+.ad-campaign-table th:nth-child(2),
+.ad-campaign-table td:nth-child(2) { width: 150px; }
+.ad-campaign-table th:nth-child(3),
+.ad-campaign-table td:nth-child(3) { width: 220px; }
+.ad-campaign-table th:nth-child(4),
+.ad-campaign-table td:nth-child(4) { width: 145px; }
+.ad-campaign-table th:nth-child(5),
+.ad-campaign-table td:nth-child(5) { width: 150px; }
+.ad-campaign-table th:nth-child(6),
+.ad-campaign-table td:nth-child(6) { width: 130px; }
+.ad-campaign-table th:nth-child(7),
+.ad-campaign-table td:nth-child(7) { width: 100px; }
+.ad-campaign-table th:nth-child(8),
+.ad-campaign-table td:nth-child(8) { width: 115px; }
+
+.ad-campaign-table td,
+.ad-campaign-table th {
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+}
+
+.ad-campaign-table .ad-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ad-campaign-table .ad-category,
+.ad-campaign-table .ad-badge,
+.ad-campaign-table .ad-cta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ad-campaign-table .ad-cta {
+  max-width: 130px;
+}
+
+.ad-campaign-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ad-campaign-actions button {
+  min-width: 0;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.ad-campaign-actions .ad-delete-action {
+  grid-column: 1 / -1;
+  height: 28px;
+}
+
+.ad-format-filter {
+  flex-wrap: wrap;
+}
+
+.ad-format-filter button {
+  white-space: nowrap;
 }

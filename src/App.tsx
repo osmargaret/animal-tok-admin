@@ -1891,7 +1891,7 @@ export default function App() {
                             )}
                           </td>
                           <td>
-                            <div style={{ display: 'flex', gap: 8 }}>
+                            <div className="ad-format-filter" style={{ display: 'flex', gap: 8 }}>
                               <button 
                                 onClick={() => setSelectedAnimal(animal)}
                                 title="View full pet profile details"
@@ -2105,7 +2105,7 @@ export default function App() {
 
                   {/* Campaigns Table */}
                   <div className="data-table-wrap">
-                    <table className="data-table">
+                    <table className="data-table ad-campaign-table">
                       <thead>
                         <tr>
                           <th>Advertiser / Company</th>
@@ -2130,9 +2130,9 @@ export default function App() {
                                   alt="Advertiser logo" 
                                   style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover', border: '2px solid #06b6d4' }} 
                                 />
-                                <div>
-                                  <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{ad.advertiserName}</div>
-                                  <span style={{ fontSize: '0.72rem', color: '#06b6d4', background: 'rgba(6, 182, 212, 0.1)', padding: '2px 6px', borderRadius: 4 }}>
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="ad-name" title={ad.advertiserName} style={{ fontWeight: 700, fontSize: '0.92rem' }}>{ad.advertiserName}</div>
+                                  <span className="ad-category" title={ad.category || 'Vet Partner'} style={{ display: 'block', maxWidth: 150, fontSize: '0.72rem', color: '#06b6d4', background: 'rgba(6, 182, 212, 0.1)', padding: '2px 6px', borderRadius: 4 }}>
                                     {ad.category || 'Vet Partner'}
                                   </span>
                                 </div>
@@ -2187,12 +2187,14 @@ export default function App() {
                               </p>
                             </td>
                             <td>
-                              <span style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '3px 8px', borderRadius: 4, fontSize: '0.75rem', fontWeight: 700 }}>
+                              <span className="ad-badge" title={ad.sponsorBadge || 'Sponsored'} style={{ display: 'block', maxWidth: 135, background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '3px 8px', borderRadius: 4, fontSize: '0.75rem', fontWeight: 700 }}>
                                 ✨ {ad.sponsorBadge || 'Sponsored'}
                               </span>
                             </td>
                             <td>
                               <a 
+                                className="ad-cta"
+                                title={ad.ctaText}
                                 href={ad.ctaUrl} 
                                 target="_blank" 
                                 rel="noreferrer"
@@ -2248,7 +2250,7 @@ export default function App() {
                               </button>
                             </td>
                             <td>
-                              <div style={{ display: 'flex', gap: 6 }}>
+                              <div className="ad-campaign-actions">
                                 <button
                                   onClick={() => openEditAdModal(ad)}
                                   title="Edit Ad Campaign"
@@ -2266,6 +2268,7 @@ export default function App() {
                                 <button
                                   onClick={() => handleDeleteAd(ad.id)}
                                   title="Delete Ad"
+                                  className="ad-delete-action"
                                   style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '6px 10px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem' }}
                                 >
                                   <Trash2 size={14} />
