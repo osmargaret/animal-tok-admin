@@ -1860,7 +1860,7 @@ export default function App() {
               <div className="glass-panel" style={{ padding: '1.5rem' }}>
                 <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '1.25rem' }}>Recent Animal Profiles</h3>
                 <div className="data-table-wrap">
-                  <table className="data-table">
+                  <table className="data-table post-table">
                     <thead>
                       <tr>
                         <th>Pet Name</th>
@@ -3277,47 +3277,13 @@ export default function App() {
                           )}
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                            <button 
-                              onClick={() => setSelectedPost(post)}
-                              style={{ background: 'rgba(56, 189, 248, 0.15)', border: '1px solid #38bdf8', color: '#38bdf8', padding: '6px 12px', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
-                            >
-                              <Play size={14} /> Preview
-                            </button>
-                            {!post.isSuspended ? (
-                              <>
-                                <button 
-                                  onClick={() => handleQuickPromote('post', post.id)}
-                                  style={{ background: 'rgba(245, 158, 11, 0.15)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '6px 12px', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
-                                  title="Promote post to vertical feed ads"
-                                >
-                                  <Megaphone size={14} /> Promote
-                                </button>
-                                <button 
-                                  onClick={() => setPostToSuspend(post)}
-                                  style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.5)', color: '#f87171', padding: '6px 12px', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
-                                  title="Suspend post for policy violation (hides from user feed)"
-                                >
-                                  <ShieldAlert size={14} /> Suspend Post
-                                </button>
-                              </>
-                            ) : (
-                              <button 
-                                onClick={() => handleToggleSuspendPost(post)}
-                                style={{ background: 'rgba(52, 211, 153, 0.15)', border: '1px solid #34d399', color: '#34d399', padding: '6px 12px', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
-                                title="Restore post back to active feed"
-                              >
-                                <CheckCircle2 size={14} /> Restore Post
-                              </button>
-                            )}
-                            <button 
-                              onClick={() => setPostToDelete(post.id)}
-                              style={{ background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-color)', color: '#94a3b8', padding: '6px 12px', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
-                              title="Permanently remove post from database"
-                            >
-                              <Trash2 size={14} /> Delete
-                            </button>
-                          </div>
+                          <button
+                            className="post-detail-action"
+                            onClick={() => setSelectedPost(post)}
+                            title="View caption, engagement, media and moderation details"
+                          >
+                            <Eye size={14} /> More Details
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -3649,36 +3615,147 @@ export default function App() {
         </div>
       )}
 
-      {/* 2. Video Preview Modal */}
+      {/* 2. Video Post More Details Modal */}
       {selectedPost && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: 440, padding: 0, overflow: 'hidden', position: 'relative' }}>
-            <button 
+        <div
+          className="post-detail-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedPost(null);
+          }}
+        >
+          <div className="post-detail-modal">
+            <button
+              className="post-detail-close"
               onClick={() => setSelectedPost(null)}
-              style={{ position: 'absolute', top: 12, right: 12, width: 32, height: 32, borderRadius: '50%', background: 'rgba(0,0,0,0.6)', border: 'none', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}
+              title="Close video details"
             >
               <X size={18} />
             </button>
 
-            <div style={{ background: '#000', height: 380, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-              {selectedPost.videoUrl ? (
-                <video src={selectedPost.videoUrl} controls autoPlay style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                <img src={selectedPost.imageUrl} alt="Post content" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              )}
-            </div>
-
-            <div style={{ padding: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <span>{renderAvatar(selectedPost.animalAvatar, selectedPost.animalName, 36)}</span>
-                <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>{selectedPost.animalName}</h4>
+            <div className="post-detail-layout">
+              <div className="post-detail-media">
+                <div className="post-detail-media-frame">
+                  {selectedPost.videoUrl ? (
+                    <video src={selectedPost.videoUrl} controls autoPlay />
+                  ) : (
+                    <img src={selectedPost.imageUrl} alt={selectedPost.caption || 'Post media'} />
+                  )}
+                </div>
               </div>
-              <p style={{ margin: '0 0 12px 0', fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: 1.4 }}>
-                {selectedPost.caption}
-              </p>
-              <div style={{ display: 'flex', gap: 16, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                <span>❤️ {selectedPost.likesCount?.toLocaleString()} Likes</span>
-                <span>💬 {selectedPost.commentsCount} Comments</span>
+
+              <div className="post-detail-content">
+                <div className="post-detail-author">
+                  {renderAvatar(selectedPost.animalAvatar, selectedPost.animalName, 42)}
+                  <div style={{ minWidth: 0 }}>
+                    <div className="post-detail-author-name">{selectedPost.animalName}</div>
+                    <span className="status-badge" style={{
+                      marginTop: 5,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      background: selectedPost.isSuspended ? 'rgba(239,68,68,.15)' : 'rgba(52,211,153,.15)',
+                      color: selectedPost.isSuspended ? '#f87171' : '#34d399'
+                    }}>
+                      {selectedPost.isSuspended ? 'Suspended' : 'Active & Safe'}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="post-detail-field-label">Caption</span>
+                  <p className="post-detail-caption">
+                    {selectedPost.caption || 'No caption provided.'}
+                  </p>
+                </div>
+
+                <div className="post-detail-grid">
+                  <div className="post-detail-field">
+                    <span className="post-detail-field-label">Likes</span>
+                    <div className="post-detail-field-value">❤️ {(selectedPost.likesCount || 0).toLocaleString()}</div>
+                  </div>
+                  <div className="post-detail-field">
+                    <span className="post-detail-field-label">Comments</span>
+                    <div className="post-detail-field-value">💬 {(selectedPost.commentsCount || 0).toLocaleString()}</div>
+                  </div>
+                  <div className="post-detail-field">
+                    <span className="post-detail-field-label">Shares</span>
+                    <div className="post-detail-field-value">↗ {(selectedPost.sharesCount || 0).toLocaleString()}</div>
+                  </div>
+                  <div className="post-detail-field">
+                    <span className="post-detail-field-label">Posted</span>
+                    <div className="post-detail-field-value">
+                      {selectedPost.createdAt
+                        ? new Date(selectedPost.createdAt).toLocaleString()
+                        : 'Date unavailable'}
+                    </div>
+                  </div>
+                  <div className="post-detail-field post-detail-field-wide">
+                    <span className="post-detail-field-label">Policy Status</span>
+                    <div className="post-detail-field-value">
+                      {selectedPost.isSuspended
+                        ? selectedPost.suspensionReason || 'Suspended for a policy violation'
+                        : 'No moderation action. This post is visible and compliant.'}
+                    </div>
+                  </div>
+                  {selectedPost.isSuspended && selectedPost.suspendedAt && (
+                    <div className="post-detail-field post-detail-field-wide">
+                      <span className="post-detail-field-label">Suspended At</span>
+                      <div className="post-detail-field-value">
+                        {new Date(selectedPost.suspendedAt).toLocaleString()}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="post-detail-actions">
+                  {!selectedPost.isSuspended ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const post = selectedPost;
+                        setSelectedPost(null);
+                        setPostToSuspend(post);
+                      }}
+                      style={{ border: '1px solid rgba(239,68,68,.45)', background: 'rgba(239,68,68,.12)', color: '#f87171' }}
+                    >
+                      <ShieldAlert size={15} /> Suspend Post
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleToggleSuspendPost(selectedPost);
+                        setSelectedPost(null);
+                      }}
+                      style={{ border: '1px solid #34d399', background: 'rgba(52,211,153,.12)', color: '#34d399' }}
+                    >
+                      <CheckCircle2 size={15} /> Restore Post
+                    </button>
+                  )}
+                  {!selectedPost.isSuspended && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const post = selectedPost;
+                        setSelectedPost(null);
+                        handleQuickPromote('post', post.id);
+                      }}
+                      style={{ border: '1px solid #f59e0b', background: 'rgba(245,158,11,.12)', color: '#fbbf24' }}
+                    >
+                      <Megaphone size={15} /> Promote Post
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const post = selectedPost;
+                      setSelectedPost(null);
+                      setPostToDelete(post.id);
+                    }}
+                    style={{ border: '1px solid rgba(148,163,184,.35)', background: 'rgba(255,255,255,.05)', color: '#cbd5e1', gridColumn: '1 / -1' }}
+                  >
+                    <Trash2 size={15} /> Permanently Delete Post
+                  </button>
+                </div>
               </div>
             </div>
           </div>
